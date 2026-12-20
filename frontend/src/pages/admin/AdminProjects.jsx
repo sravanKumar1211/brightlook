@@ -9,6 +9,7 @@ import { Async, Field, Pagination } from '../../components/common/ui.jsx';
 import { FilePicker } from '../../components/common/Files.jsx';
 import { ProjectCard } from '../../components/cards/Cards.jsx';
 import { required, collect } from '../../utils/validators.js';
+import { todayIso } from '../../utils/dates.js';
 import StagePlanEditor, { fromServer, toPayload, validatePlan } from '../../features/stages/StagePlanEditor.jsx';
 import PermanentDelete from '../../features/projects/PermanentDelete.jsx';
 import ProjectView from '../shared/ProjectView.jsx';
@@ -63,7 +64,11 @@ function ProjectFormModal({ project, onClose, onDone }) {
     setBusy(true);
     try {
       const fields = { ...f, projectManagerIds: pmIds, customerIds: custIds };
-      if (hasPlan) { delete fields.overallProgress; delete fields.expectedCompletionDate; } // both come from the stage plan
+      if (hasPlan) {
+        if (!fields.startDate) fields.startDate = todayIso();
+        delete fields.overallProgress;
+        delete fields.expectedCompletionDate;
+      } // progress and completion come from the stage plan
       if (editing) {
         await api.patch(`/projects/${project.id}`, toFormData(fields, { cover }));
         if (planDirty) await api.put(`/projects/${project.id}/stages`, { stages: toPayload(plan) });
@@ -90,7 +95,7 @@ function ProjectFormModal({ project, onClose, onDone }) {
           <MultiSelect id="p-cust" label="Customer(s)" options={customers.data ?? []} value={custIds} onChange={setCustIds} />
         </div>
         <Field label="Description" htmlFor="p-desc"><textarea autoComplete="off" id="p-desc" rows={3} value={f.description ?? ''} onChange={set('description')} /></Field>
-        {(!editing || existingStages.data) && <StagePlanEditor plan={plan} onChange={changePlan} startDate={f.startDate} onStartDateChange={(v) => setF((cur) => ({ ...cur, startDate: v }))} error={errors.plan} />}
+        {(!editing || existingStages.data) && <StagePlanEditor plan={plan} onChange={changePlan} startDate={f.startDate} error={errors.plan} />}
         <FilePicker label={editing ? 'Replace cover photograph' : 'Cover photograph'} name="cover" accept="image/jpeg,image/png,image/webp" files={cover} error={coverErr} onChange={(x, p) => { setCover(x); setCoverErr(p); }} />
         <div className="row" style={{ justifyContent: 'flex-end' }}>
           <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>

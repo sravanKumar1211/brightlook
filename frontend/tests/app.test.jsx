@@ -117,16 +117,20 @@ describe('construction stage planning', () => {
     expect(weeks.every((w) => w.length === 7)).toBe(true);
     expect(weeks.flat()).toContain('2026-01-31');
   });
-  it('validates stage percentages are between 1 and 100 and requires a start date', () => {
+  it('validates stage names and expected days without requiring start date or percentage', () => {
     expect(validatePlan(plan, '2026-01-01')).toBe('');
-    expect(validatePlan([{ ...plan[0], weightPercent: 50 }], '2026-01-01')).toBe('');
-    expect(validatePlan([{ ...plan[0], weightPercent: 0 }], '2026-01-01')).toMatch(/between 1 and 100/);
-    expect(validatePlan([{ ...plan[0], weightPercent: 60 }, { ...plan[1], weightPercent: 60 }], '2026-01-01')).toMatch(/between 1% and 100%/);
-    expect(validatePlan(plan, '')).toMatch(/start date/);
+    expect(validatePlan([{ key: 'a', name: 'Foundation', durationDays: 30 }], '')).toBe('');
+    expect(validatePlan([{ key: 'a', name: 'F', durationDays: 30 }], '')).toMatch(/name/);
+    expect(validatePlan([{ key: 'a', name: 'Foundation', durationDays: 0 }], '')).toMatch(/expected days/);
     expect(validatePlan([], '')).toBe('');
   });
-  it('strips UI-only fields before sending to the API', () => {
+  it('strips UI-only fields before sending to the API and splits 100% evenly when weights are omitted', () => {
     expect(toPayload([{ ...plan[0], id: 'x' }])).toEqual([{ id: 'x', name: 'Foundation', weightPercent: 30, durationDays: 10, startOffsetDays: 0 }]);
+    expect(toPayload([
+      { key: '1', name: 'Foundation', durationDays: 10 },
+      { key: '2', name: 'Structure', durationDays: 20 },
+      { key: '3', name: 'Finishing', durationDays: 15 },
+    ]).map((s) => s.weightPercent)).toEqual([33.33, 33.33, 33.34]);
   });
 });
 
@@ -157,7 +161,7 @@ describe('overlapping stages', () => {
   });
 });
 
-import { fromServer, effectiveOffset } from '../src/features/stages/StagePlanEditor.jsx';
+import StagePlanEditor, { fromServer, effectiveOffset } from '../src/features/stages/StagePlanEditor.jsx';
 describe('simplified stage plan editor', () => {
   const rows = [
     { key: 'a', name: 'Foundation', weightPercent: 40, durationDays: 10, startOffsetDays: 0 },
@@ -180,6 +184,16 @@ describe('simplified stage plan editor', () => {
   });
   it('turns an end date into a day count (inclusive)', () => {
     expect(diffDays('2026-03-01', '2026-03-15') + 1).toBe(15);
+  });
+  it('shows only stage name and expected days without start/end dates or percentages', () => {
+    render(<StagePlanEditor plan={rows} onChange={() => {}} />);
+    expect(screen.getByText('Expected days')).toBeInTheDocument();
+    expect(screen.queryByText(/Project start date/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/% of project/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Starts')).not.toBeInTheDocument();
+    expect(screen.queryByText('Ends on')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Project ends/i)).not.toBeInTheDocument();
+    expect(screen.getByText('13 days')).toBeInTheDocument();
   });
 });
 

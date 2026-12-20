@@ -1,4 +1,4 @@
-import { diffDays, fmtShort, latestEnd, scheduleStages } from '../../utils/dates.js';
+import { diffDays, latestEnd, scheduleStages, todayIso } from '../../utils/dates.js';
 
 let counter = 0;
 export const withKeys = (items) => items.map((s) => ({ key: s.id ?? `new-${(counter += 1)}`, ...s }));
@@ -16,31 +16,47 @@ export const effectiveOffset = (plan, i) => {
 };
 export const planForSchedule = (plan) => plan.map((s, i) => ({ ...s, startOffsetDays: effectiveOffset(plan, i) }));
 
-/** Strip UI-only fields before sending to the API. */
-export const toPayload = (plan) => planForSchedule(plan).map((s) => ({
-  ...(s.id ? { id: s.id } : {}), name: s.name.trim(), weightPercent: Number(s.weightPercent), durationDays: Number(s.durationDays), startOffsetDays: s.startOffsetDays,
-}));
+/** Evenly split 100% across stages (rounded to 2 decimals, summing exactly to 100%). */
+export function equalWeights(count) {
+  if (count <= 0) return [];
+  const base = Math.floor(10000 / count) / 100;
+  const remainder = Math.round((100 - base * count) * 100) / 100;
+  return Array.from({ length: count }, (_, i) => (i === count - 1 ? Math.round((base + remainder) * 100) / 100 : base));
+}
+
+const hasValidWeight = (s) => {
+  if (s.weightPercent === '' || s.weightPercent === null || s.weightPercent === undefined) return false;
+  const w = Number(s.weightPercent);
+  return Number.isFinite(w) && w >= 1 && w <= 100;
+};
+
+/** Strip UI-only fields before sending to the API, auto-distributing 100% if weights are not set. */
+export const toPayload = (plan) => {
+  const sum = Math.round(plan.reduce((a, s) => a + (Number(s.weightPercent) || 0), 0) * 100) / 100;
+  const keepWeights = plan.length > 0 && plan.every(hasValidWeight) && sum >= 1 && sum <= 100;
+  const weights = keepWeights ? null : equalWeights(plan.length);
+  return planForSchedule(plan).map((s, i) => ({
+    ...(s.id ? { id: s.id } : {}),
+    name: s.name.trim(),
+    weightPercent: keepWeights ? Number(s.weightPercent) : weights[i],
+    durationDays: Number(s.durationDays),
+    startOffsetDays: s.startOffsetDays,
+  }));
+};
 
 export function validatePlan(plan, startDate) {
   if (!plan.length) return '';
-  if (!startDate) return 'Pick the project start date to schedule the stages';
   if (plan.some((s) => s.name.trim().length < 2)) return 'Every stage needs a name';
-  if (plan.some((s) => {
-    const w = Number(s.weightPercent);
-    return !Number.isFinite(w) || w < 1 || w > 100;
-  })) return 'Every stage percentage must be between 1 and 100';
-  if (plan.some((s) => !(Number(s.durationDays) >= 1))) return 'Every stage needs a duration of at least 1 day';
-  const total = Math.round(plan.reduce((a, s) => a + Number(s.weightPercent), 0) * 100) / 100;
-  if (total < 1 || total > 100) return `Total stage percentage must be between 1% and 100% (now ${total}%)`;
-  const early = scheduleStages(startDate, planForSchedule(plan)).find((s) => s.plannedStart < startDate);
+  if (plan.some((s) => !(Number(s.durationDays) >= 1))) return 'Every stage needs expected days of at least 1';
+  const refStart = startDate || todayIso();
+  const early = scheduleStages(refStart, planForSchedule(plan)).find((s) => s.plannedStart < refStart);
   return early ? `"${early.name}" would start before the project start date` : '';
 }
 
 /**
- * Plan the construction stages: pick the start date, then add stages with their share of the project (%) and either
- * their days or their end date. Start/end dates fill in automatically, one stage after another.
+ * Plan the construction stages with their name and expected days.
  */
-export default function StagePlanEditor({ plan, onChange, startDate, onStartDateChange, error }) {
+export default function StagePlanEditor({ plan, onChange, startDate, error }) {
   const set = (key, patch) => onChange(plan.map((s) => (s.key === key ? { ...s, ...patch } : s)));
   const move = (i, d) => {
     const next = [...plan]; const j = i + d;
@@ -48,35 +64,24 @@ export default function StagePlanEditor({ plan, onChange, startDate, onStartDate
     [next[i], next[j]] = [next[j], next[i]];
     onChange(next);
   };
-  const dates = startDate && plan.length ? scheduleStages(startDate, planForSchedule(plan)) : [];
-  const total = Math.round(plan.reduce((a, s) => a + (Number(s.weightPercent) || 0), 0) * 100) / 100;
-  const remaining = Math.round((100 - total) * 100) / 100;
-  const ok = total >= 1 && total <= 100;
-  const setEnd = (s, i, end) => {
-    if (!dates[i] || !end) return;
-    set(s.key, { durationDays: Math.max(1, diffDays(dates[i].plannedStart, end) + 1) });
-  };
+  const allHaveDays = plan.length > 0 && plan.every((s) => Number(s.durationDays) >= 1);
+  const totalDays = allHaveDays
+    ? (() => {
+        const refStart = startDate || todayIso();
+        const scheduled = scheduleStages(refStart, planForSchedule(plan));
+        return diffDays(scheduled[0].plannedStart, latestEnd(scheduled)) + 1;
+      })()
+    : plan.reduce((sum, s) => sum + (Number(s.durationDays) >= 1 ? Number(s.durationDays) : 0), 0);
 
   return (
     <fieldset className="card flat" style={{ margin: '0 0 1rem', padding: '1rem' }}>
-      <legend className="small" style={{ fontWeight: 700, padding: '0 .4rem' }}>Construction stages &amp; timeline</legend>
+      <legend className="small" style={{ fontWeight: 700, padding: '0 .4rem' }}>Construction stages</legend>
 
-      <div className="form-grid" style={{ alignItems: 'end' }}>
-        <div className="field">
-          <label htmlFor="plan-start">1. Project start date</label>
-          <input autoComplete="off" id="plan-start" type="date" value={startDate ?? ''} onChange={(e) => onStartDateChange(e.target.value)} />
-        </div>
-        <p className="small muted" style={{ margin: '0 0 .8rem' }}>
-          {startDate ? 'Dates below fill in automatically from this date.' : 'Pick the start date and each stage’s dates are worked out for you.'}
-        </p>
-      </div>
-
-      <label style={{ marginBottom: '.4rem' }}>2. Stages</label>
       {plan.length === 0 && <p className="small muted" style={{ marginTop: 0 }}>No stages yet. Add the stages of this project, e.g. Foundation, Structure, Finishing.</p>}
       {plan.length > 0 && (
         <div className="table-wrap">
           <table className="table" aria-label="Construction stages">
-            <thead><tr><th style={{ width: 24 }}>#</th><th>Stage</th><th style={{ width: 92 }}>% of project</th><th style={{ width: 84 }}>Days</th><th style={{ width: 110 }}>Starts</th><th style={{ width: 160 }}>Ends on</th><th /></tr></thead>
+            <thead><tr><th style={{ width: 24 }}>#</th><th>Stage</th><th style={{ width: 130 }}>Expected days</th><th style={{ width: 120 }} /></tr></thead>
             <tbody>
               {plan.map((s, i) => (
                 <tr key={s.key}>
@@ -90,14 +95,8 @@ export default function StagePlanEditor({ plan, onChange, startDate, onStartDate
                       </label>
                     )}
                   </td>
-                  <td><input autoComplete="off" aria-label={`Stage ${i + 1} percentage`} type="number" min="1" max="100" step="0.5" value={s.weightPercent} onChange={(e) => set(s.key, { weightPercent: e.target.value })} /></td>
-                  <td><input autoComplete="off" aria-label={`Stage ${i + 1} days`} type="number" min="1" step="1" value={s.durationDays} onChange={(e) => set(s.key, { durationDays: e.target.value })} /></td>
-                  <td className="small">{dates[i] ? fmtShort(dates[i].plannedStart) : <span className="muted">—</span>}</td>
-                  <td>
-                    <input autoComplete="off" aria-label={`Stage ${i + 1} end date`} type="date" disabled={!dates[i]} value={dates[i]?.plannedEnd ?? ''} min={dates[i]?.plannedStart}
-                      onChange={(e) => setEnd(s, i, e.target.value)} title="Change the end date and the days update automatically" />
-                  </td>
-                  <td><div className="row" style={{ flexWrap: 'nowrap', gap: '.2rem' }}>
+                  <td><input autoComplete="off" aria-label={`Stage ${i + 1} expected days`} type="number" min="1" step="1" value={s.durationDays} onChange={(e) => set(s.key, { durationDays: e.target.value })} placeholder="e.g. 30" /></td>
+                  <td><div className="row" style={{ flexWrap: 'nowrap', gap: '.2rem', justifyContent: 'flex-end' }}>
                     <button type="button" className="btn sm ghost" aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
                     <button type="button" className="btn sm ghost" aria-label="Move down" disabled={i === plan.length - 1} onClick={() => move(i, 1)}>↓</button>
                     <button type="button" className="btn sm ghost" aria-label={`Remove stage ${i + 1}`} onClick={() => onChange(plan.filter((x) => x.key !== s.key))}>✕</button>
@@ -108,17 +107,13 @@ export default function StagePlanEditor({ plan, onChange, startDate, onStartDate
             <tfoot>
               <tr>
                 <td /><td><strong>Total</strong></td>
-                <td>
-                  <strong style={{ color: ok ? 'var(--success)' : 'var(--error)' }}>{total}%</strong>
-                  {ok && remaining > 0 && <div className="small muted">{remaining}% left</div>}
-                </td><td /><td />
-                <td className="small">{dates.length ? <>Project ends <strong>{fmtShort(latestEnd(dates))}</strong></> : ''}</td><td />
+                <td><strong>{totalDays} {totalDays === 1 ? 'day' : 'days'}</strong></td>
+                <td />
               </tr>
             </tfoot>
           </table>
         </div>
       )}
-      {!ok && plan.length > 0 && !error && <div className="error-text" role="alert">Total stage percentage must be between 1% and 100% (now {total}%).</div>}
       {error && <div className="error-text" role="alert">{error}</div>}
       <div className="row" style={{ marginTop: '.6rem' }}>
         <button type="button" className="btn sm ghost" onClick={() => onChange([...plan, blankStage()])}>+ Add stage</button>

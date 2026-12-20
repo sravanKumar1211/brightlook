@@ -18,11 +18,9 @@ export function AdminDashboard() {
     <div className="stack">
       <div><h1>Builder Admin</h1><p className="muted">Everything across Brightlook Homes at a glance.</p></div>
       <Async loading={stats.loading} error={stats.error} onRetry={stats.reload}>
-        {s && <div className="grid cols-4">
+        {s && <div className="grid cols-3">
           <Stat label="Active projects" value={s.activeProjects} />
           <Stat label="Completed projects" value={s.completedProjects} />
-          <Stat label="Pending approvals" value={s.pendingApprovals} />
-          <Stat label="Bills awaiting review" value={s.billsAwaitingReview} />
           <Stat label="Customers" value={s.totalCustomers} />
           <Stat label="Project managers" value={s.totalProjectManagers} />
           <Stat label="Outstanding receivables" value={inr(s.outstandingReceivables)} hint={`of ${inr(s.totalContractValue)} contract value`} />

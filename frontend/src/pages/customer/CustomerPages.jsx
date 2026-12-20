@@ -82,7 +82,7 @@ export function CustomerStages() {
   const { projects, currentId, setSelected, loading, error, reload } = useCustomerProjects();
   return (
     <div className="stack">
-      <div><h1>Stages</h1><p className="muted">Custom construction stages configured by your builder admin and their live progress.</p></div>
+      <div><h1>Stages</h1><p className="muted">Construction stages configured by your builder admin and their estimated days.</p></div>
       <SiteUpdateSubTabs />
       <Async loading={loading} error={error} onRetry={reload} empty={projects.length === 0} emptyText="No projects are assigned to you yet">
         <ProjectPicker projects={projects} currentId={currentId} onSelect={setSelected} />

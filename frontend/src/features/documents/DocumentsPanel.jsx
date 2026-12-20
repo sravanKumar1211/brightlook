@@ -1,0 +1,230 @@
+import { useState } from 'react';
+import api, { errorMessage, fileUrl, toFormData, unwrap } from '../../services/api.js';
+import { useFetch } from '../../hooks/useFetch.js';
+import { useToast } from '../../context/ToastContext.jsx';
+import { fmtDateTime } from '../../utils/format.js';
+import { Modal, ConfirmDialog } from '../../components/common/Modal.jsx';
+import { Async, Field } from '../../components/common/ui.jsx';
+import { checkFile, collect, IMAGE_TYPES, required } from '../../utils/validators.js';
+
+export const DOC_TYPES = [
+  { value: 'MAIN_QUOTATION', label: 'Main Quotation', tone: 'info' },
+  { value: 'UPDATED_QUOTATION', label: 'Updated Quotation', tone: 'warn' },
+  { value: 'EXTRA_WORK_DOC', label: 'Extra Work Doc', tone: 'action' },
+  { value: 'OTHER', label: 'Other', tone: '' },
+];
+
+const DOC_MAP = Object.fromEntries(DOC_TYPES.map((d) => [d.value, d]));
+const DOC_ALLOWED_MIMES = [
+  ...IMAGE_TYPES,
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+];
+
+function checkDocFile(file) {
+  if (!file) return 'Select a file to upload';
+  const ext = file.name?.split('.').pop()?.toLowerCase() || '';
+  if (ext === 'docx' || ext === 'xlsx') {
+    if (file.size > 10 * 1024 * 1024) return `${file.name}: larger than 10 MB`;
+    return '';
+  }
+  return checkFile(file, DOC_ALLOWED_MIMES);
+}
+
+function fmtSize(bytes) {
+  const n = Number(bytes || 0);
+  if (!n) return '';
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function UploadDocumentModal({ projectId, onClose, onDone }) {
+  const toast = useToast();
+  const [f, setF] = useState({ docType: 'MAIN_QUOTATION', title: '', notes: '' });
+  const [file, setFile] = useState(null);
+  const [errors, setErrors] = useState({});
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    const found = collect({
+      docType: required(f.docType, 'Document type'),
+      title: required(f.title, 'Title'),
+      file: checkDocFile(file),
+    });
+    setErrors(found);
+    if (Object.keys(found).length) return;
+    setBusy(true);
+    try {
+      await api.post(`/projects/${projectId}/documents`, toFormData(f, { file: [file] }));
+      toast.success('Document uploaded');
+      onDone();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title="Upload project document" onClose={onClose}>
+      <form onSubmit={submit} noValidate>
+        <div className="form-grid">
+          <Field label="Document type" error={errors.docType} htmlFor="doc-type">
+            <select id="doc-type" value={f.docType} onChange={(e) => setF({ ...f, docType: e.target.value })}>
+              {DOC_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+            </select>
+          </Field>
+          <Field label="Title" error={errors.title} htmlFor="doc-title">
+            <input
+              id="doc-title"
+              autoComplete="off"
+              placeholder="e.g. Ground Floor Main Quotation"
+              value={f.title}
+              onChange={(e) => setF({ ...f, title: e.target.value })}
+            />
+          </Field>
+        </div>
+        <Field label="Notes (optional)" htmlFor="doc-notes">
+          <textarea
+            id="doc-notes"
+            autoComplete="off"
+            rows={2}
+            placeholder="Brief description of what changed or is included…"
+            value={f.notes}
+            onChange={(e) => setF({ ...f, notes: e.target.value })}
+          />
+        </Field>
+        <Field label="File (PDF, Word .docx, Excel .xlsx, or image)" error={errors.file} htmlFor="doc-file">
+          <input
+            id="doc-file"
+            autoComplete="off"
+            type="file"
+            accept=".pdf,.docx,.xlsx,image/jpeg,image/png,image/webp"
+            onChange={(e) => {
+              const picked = e.target.files?.[0] || null;
+              setFile(picked);
+              setErrors((cur) => ({ ...cur, file: picked ? checkDocFile(picked) : '' }));
+            }}
+          />
+        </Field>
+        <div className="row" style={{ justifyContent: 'flex-end' }}>
+          <button type="button" className="btn ghost" disabled={busy} onClick={onClose}>Cancel</button>
+          <button className="btn action" disabled={busy}>{busy ? 'Uploading…' : 'Upload document'}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+/** Shared Documents panel: Admin uploads/deletes Quotations & Extra Work docs; Customers & PMs view/download. */
+export default function DocumentsPanel({ projectId, role }) {
+  const toast = useToast();
+  const [filter, setFilter] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [deleting, setDeleting] = useState(null);
+  const qs = filter ? `?docType=${encodeURIComponent(filter)}` : '';
+  const { data, loading, error, reload } = useFetch(
+    () => unwrap(api.get(`/projects/${projectId}/documents${qs}`)),
+    [projectId, qs],
+  );
+  const docs = data ?? [];
+  const canManage = role === 'ADMIN';
+
+  const confirmDelete = async () => {
+    try {
+      await api.delete(`/projects/${projectId}/documents/${deleting.id}`);
+      toast.success('Document deleted');
+      setDeleting(null);
+      reload();
+    } catch (err) {
+      toast.error(errorMessage(err));
+      setDeleting(null);
+    }
+  };
+
+  return (
+    <div className="stack">
+      <div className="row between">
+        <div className="row">
+          <select aria-label="Filter by document type" value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: 'auto', minWidth: 185 }}>
+            <option value="">All documents</option>
+            {DOC_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+          </select>
+        </div>
+        {canManage && (
+          <button type="button" className="btn action" onClick={() => setUploading(true)}>+ Upload document</button>
+        )}
+      </div>
+
+      <Async loading={loading} error={error} onRetry={reload} empty={docs.length === 0} emptyText="No documents uploaded yet">
+        <div className="card table-wrap" style={{ padding: 0 }}>
+          <table className="table" aria-label="Project documents">
+            <thead>
+              <tr>
+                <th>Type</th>
+                <th>Document</th>
+                <th>Uploaded</th>
+                <th>File</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {docs.map((d) => {
+                const meta = DOC_MAP[d.docType] ?? { label: d.docType, tone: '' };
+                const viewHref = fileUrl(d.fileId, false, d.fileUrl);
+                const downloadHref = fileUrl(d.fileId, true);
+                return (
+                  <tr key={d.id}>
+                    <td><span className={`badge ${meta.tone}`}>{meta.label}</span></td>
+                    <td>
+                      <strong>{d.title}</strong>
+                      {d.notes && <div className="small muted" style={{ whiteSpace: 'pre-wrap' }}>{d.notes}</div>}
+                    </td>
+                    <td className="small" style={{ whiteSpace: 'nowrap' }}>
+                      <div>{fmtDateTime(d.createdAt)}</div>
+                      {d.uploadedByName && <div className="muted">by {d.uploadedByName}</div>}
+                    </td>
+                    <td className="small">
+                      <div>{d.fileName}</div>
+                      {d.fileSize > 0 && <div className="muted">{fmtSize(d.fileSize)}</div>}
+                    </td>
+                    <td>
+                      <div className="row" style={{ flexWrap: 'nowrap' }}>
+                        <a className="btn sm ghost" href={viewHref} target="_blank" rel="noreferrer">View</a>
+                        <a className="btn sm" href={downloadHref}>Download</a>
+                        {canManage && (
+                          <button type="button" className="btn sm danger" onClick={() => setDeleting(d)}>Delete</button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Async>
+
+      {uploading && (
+        <UploadDocumentModal
+          projectId={projectId}
+          onClose={() => setUploading(false)}
+          onDone={() => { setUploading(false); reload(); }}
+        />
+      )}
+      {deleting && (
+        <ConfirmDialog
+          title="Delete document"
+          danger
+          confirmText="Delete"
+          message={`Delete "${deleting.title}" (${deleting.fileName}) permanently?`}
+          onCancel={() => setDeleting(null)}
+          onConfirm={confirmDelete}
+        />
+      )}
+    </div>
+  );
+}

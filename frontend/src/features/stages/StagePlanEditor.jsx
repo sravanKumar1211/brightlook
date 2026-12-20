@@ -25,10 +25,13 @@ export function validatePlan(plan, startDate) {
   if (!plan.length) return '';
   if (!startDate) return 'Pick the project start date to schedule the stages';
   if (plan.some((s) => s.name.trim().length < 2)) return 'Every stage needs a name';
-  if (plan.some((s) => !(Number(s.weightPercent) > 0))) return 'Every stage needs a percentage above 0';
+  if (plan.some((s) => {
+    const w = Number(s.weightPercent);
+    return !Number.isFinite(w) || w < 1 || w > 100;
+  })) return 'Every stage percentage must be between 1 and 100';
   if (plan.some((s) => !(Number(s.durationDays) >= 1))) return 'Every stage needs a duration of at least 1 day';
-  const total = plan.reduce((a, s) => a + Number(s.weightPercent), 0);
-  if (Math.abs(total - 100) > 0.01) return `Stage percentages must add up to 100% (now ${Math.round(total * 100) / 100}%)`;
+  const total = Math.round(plan.reduce((a, s) => a + Number(s.weightPercent), 0) * 100) / 100;
+  if (total < 1 || total > 100) return `Total stage percentage must be between 1% and 100% (now ${total}%)`;
   const early = scheduleStages(startDate, planForSchedule(plan)).find((s) => s.plannedStart < startDate);
   return early ? `"${early.name}" would start before the project start date` : '';
 }
@@ -47,7 +50,8 @@ export default function StagePlanEditor({ plan, onChange, startDate, onStartDate
   };
   const dates = startDate && plan.length ? scheduleStages(startDate, planForSchedule(plan)) : [];
   const total = Math.round(plan.reduce((a, s) => a + (Number(s.weightPercent) || 0), 0) * 100) / 100;
-  const ok = Math.abs(total - 100) <= 0.01;
+  const remaining = Math.round((100 - total) * 100) / 100;
+  const ok = total >= 1 && total <= 100;
   const setEnd = (s, i, end) => {
     if (!dates[i] || !end) return;
     set(s.key, { durationDays: Math.max(1, diffDays(dates[i].plannedStart, end) + 1) });
@@ -86,7 +90,7 @@ export default function StagePlanEditor({ plan, onChange, startDate, onStartDate
                       </label>
                     )}
                   </td>
-                  <td><input autoComplete="off" aria-label={`Stage ${i + 1} percentage`} type="number" min="0" max="100" step="0.5" value={s.weightPercent} onChange={(e) => set(s.key, { weightPercent: e.target.value })} /></td>
+                  <td><input autoComplete="off" aria-label={`Stage ${i + 1} percentage`} type="number" min="1" max="100" step="0.5" value={s.weightPercent} onChange={(e) => set(s.key, { weightPercent: e.target.value })} /></td>
                   <td><input autoComplete="off" aria-label={`Stage ${i + 1} days`} type="number" min="1" step="1" value={s.durationDays} onChange={(e) => set(s.key, { durationDays: e.target.value })} /></td>
                   <td className="small">{dates[i] ? fmtShort(dates[i].plannedStart) : <span className="muted">—</span>}</td>
                   <td>
@@ -104,14 +108,17 @@ export default function StagePlanEditor({ plan, onChange, startDate, onStartDate
             <tfoot>
               <tr>
                 <td /><td><strong>Total</strong></td>
-                <td><strong style={{ color: ok ? 'var(--success)' : 'var(--error)' }}>{total}%</strong></td><td /><td />
+                <td>
+                  <strong style={{ color: ok ? 'var(--success)' : 'var(--error)' }}>{total}%</strong>
+                  {ok && remaining > 0 && <div className="small muted">{remaining}% left</div>}
+                </td><td /><td />
                 <td className="small">{dates.length ? <>Project ends <strong>{fmtShort(latestEnd(dates))}</strong></> : ''}</td><td />
               </tr>
             </tfoot>
           </table>
         </div>
       )}
-      {!ok && plan.length > 0 && <div className="error-text" role="alert">Percentages must add up to 100% (now {total}%).</div>}
+      {!ok && plan.length > 0 && !error && <div className="error-text" role="alert">Total stage percentage must be between 1% and 100% (now {total}%).</div>}
       {error && <div className="error-text" role="alert">{error}</div>}
       <div className="row" style={{ marginTop: '.6rem' }}>
         <button type="button" className="btn sm ghost" onClick={() => onChange([...plan, blankStage()])}>+ Add stage</button>

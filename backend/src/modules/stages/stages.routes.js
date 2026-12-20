@@ -9,7 +9,7 @@ import * as service from './stages.service.js';
 export const stageInput = z.object({
   id: opt(uuid),
   name: z.string().trim().min(2, 'Stage name is required').max(120),
-  weightPercent: z.coerce.number().gt(0, 'Percentage must be above 0').max(100),
+  weightPercent: z.coerce.number().min(1, 'Percentage must be between 1 and 100').max(100, 'Percentage must be between 1 and 100'),
   durationDays: z.coerce.number().int().min(1, 'Duration must be at least 1 day').max(1500),
   startOffsetDays: z.coerce.number().int().min(-1500).max(1500).default(0), // 0 = right after previous, negative = overlap
 });

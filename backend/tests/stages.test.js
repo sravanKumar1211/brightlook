@@ -34,9 +34,10 @@ beforeAll(async () => {
 afterAll(closeDb);
 
 describe('construction plan at project creation', () => {
-  it('rejects plans that do not total 100% or have no start date', async () => {
+  it('rejects plans with percentage outside 1-100 or without a start date', async () => {
     const base = () => S.admin.post('/projects').field('name', 'Bad Plan').field('location', 'Here').field('projectType', 'Villa');
-    expect((await base().field('startDate', '2026-01-01').field('stages', JSON.stringify([{ name: 'A', weightPercent: 60, durationDays: 5 }, { name: 'B', weightPercent: 30, durationDays: 5 }]))).status).toBe(400);
+    expect((await base().field('startDate', '2026-01-01').field('stages', JSON.stringify([{ name: 'A', weightPercent: 60, durationDays: 5 }, { name: 'B', weightPercent: 50, durationDays: 5 }]))).status).toBe(400);
+    expect((await base().field('startDate', '2026-01-01').field('stages', JSON.stringify([{ name: 'A', weightPercent: 0, durationDays: 5 }]))).status).toBe(400);
     expect((await base().field('stages', JSON.stringify(PLAN))).status).toBe(400); // no start date
     expect(await getRepo(ProjectEntity).countBy({ name: 'Bad Plan' })).toBe(0);
   });

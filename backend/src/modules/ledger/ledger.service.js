@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import { In, Not } from 'typeorm';
 import { getManager } from '../../config/database.js';
 import { CustomerPaymentEntity, VendorBillEntity } from '../../entities/index.js';
 import { round2 } from '../../utils/helpers.js';
@@ -15,14 +16,16 @@ const describe = (e) => {
 
 const toIsoDate = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
 
-/** Bank-statement style ledger: credits = customer payments in, debits = vendor bills paid / refunds out. */
+/** Bank-statement style ledger: credits = customer payments in, debits = active vendor bills / refunds out. */
 export async function getLedger(user, projectId, { from, to } = {}) {
   const exec = getManager();
   const project = await requireProjectAccess(exec, user, projectId, { roles: ['ADMIN'] });
 
-  const [payments, paidBills] = await Promise.all([
+  const [payments, bills] = await Promise.all([
     exec.getRepository(CustomerPaymentEntity).find({ where: { projectId } }),
-    exec.getRepository(VendorBillEntity).find({ where: { projectId, status: 'PAID' } }),
+    exec.getRepository(VendorBillEntity).find({
+      where: { projectId, status: Not(In(['REJECTED', 'CANCELLED'])) },
+    }),
   ]);
 
   const rows = [
@@ -41,12 +44,13 @@ export async function getLedger(user, projectId, { from, to } = {}) {
       category: null,
       vendor: null,
       invoice: null,
+      status: null,
     })),
-    ...paidBills.map((b) => ({
+    ...bills.map((b) => ({
       kind: 'VENDOR_PAYMENT',
       id: b.id,
-      entryDate: toIsoDate(b.paidAt),
-      ts: new Date(b.paidAt).getTime(),
+      entryDate: b.paidAt ? toIsoDate(b.paidAt) : toIsoDate(b.billDate),
+      ts: b.paidAt ? new Date(b.paidAt).getTime() : new Date(b.createdAt).getTime(),
       credit: 0,
       debit: Number(b.amount),
       mode: b.paymentMode,
@@ -57,6 +61,7 @@ export async function getLedger(user, projectId, { from, to } = {}) {
       category: b.category,
       vendor: b.vendorName,
       invoice: b.invoiceNumber,
+      status: b.status,
     })),
   ].sort((a, b) => a.entryDate.localeCompare(b.entryDate) || a.ts - b.ts || a.id.localeCompare(b.id));
 
@@ -70,6 +75,7 @@ export async function getLedger(user, projectId, { from, to } = {}) {
     out.push({
       id: e.id, date: e.entryDate, kind: e.kind, description: describe(e), reference: e.reference ?? '',
       mode: e.mode ?? '', category: e.kind === 'VENDOR_PAYMENT' ? (e.category || 'Uncategorised') : '',
+      status: e.status ?? null,
       credit: Number(e.credit), debit: Number(e.debit), balance,
     });
   }
@@ -124,8 +130,11 @@ export async function toXlsx(ledger) {
     styleRow(r, { bold: true, fill: 'FFF7F5F0' });
   }
   for (const e of ledger.rows) {
-    const desc = e.reference ? `${e.description}
-Ref: ${e.reference}` : e.description;
+    const desc = [
+      e.description,
+      e.reference ? `Ref: ${e.reference}` : '',
+      e.kind === 'VENDOR_PAYMENT' && e.status && e.status !== 'PAID' ? `Status: ${label(e.status)}` : '',
+    ].filter(Boolean).join('\n');
     const r = ws.addRow([toDate(e.date), desc, e.credit || null, label(e.mode), e.debit || null, e.category, e.balance]);
     styleRow(r);
     r.getCell(1).numFmt = 'dd-mmm-yyyy';

@@ -62,8 +62,12 @@ export const listRaw = (exec, projectId) =>
   });
 
 export function validatePlan(items) {
+  if (!items.length) return;
+  if (items.some((s) => Number(s.weightPercent) < 1 || Number(s.weightPercent) > 100)) {
+    throw new AppError(400, 'Each stage percentage must be between 1 and 100');
+  }
   const total = round2(items.reduce((a, s) => a + Number(s.weightPercent), 0));
-  if (items.length && Math.abs(total - 100) > 0.01) throw new AppError(400, `Stage percentages must add up to 100% (currently ${total}%)`);
+  if (total < 1 || total > 100) throw new AppError(400, `Total stage percentage must be between 1% and 100% (currently ${total}%)`);
 }
 
 const summarise = (rows) => rows.map((s) => ({ name: s.name, weight: Number(s.weightPercent), days: s.durationDays, offset: s.startOffsetDays, start: s.plannedStart, end: s.plannedEnd }));

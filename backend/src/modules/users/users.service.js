@@ -6,6 +6,7 @@ import { toCamel, pageMeta } from '../../utils/helpers.js';
 import { recordAudit } from '../../services/auditLog.service.js';
 import { assignUser } from '../projects/assignments.service.js';
 import { revokeAllForUser } from '../auth/auth.repository.js';
+import { invalidateAuthUser } from '../../middleware/auth.js';
 import * as repo from './users.repository.js';
 
 const hash = (pw) => bcrypt.hash(pw, 11);
@@ -41,6 +42,7 @@ export async function updateUser(ctx, id, body) {
     if (!before) throw notFound('User');
     if (body.role && body.role !== before.role && id === ctx.user.id) throw new AppError(409, 'You cannot change your own role');
     const after = await repo.update(tx, id, body, ctx.user.id);
+    invalidateAuthUser(id);
     await recordAudit(tx, ctx, { action: 'USER_UPDATED', module: 'USERS', entityType: 'user', entityId: id, previous: { fullName: before.fullName, email: before.email, phone: before.phone, role: before.role }, next: { fullName: after.fullName, email: after.email, phone: after.phone, role: after.role }, description: `User ${before.username} updated` });
     return toCamel(after);
   });
@@ -53,6 +55,7 @@ export async function setStatus(ctx, id, status) {
     if (!before) throw notFound('User');
     const after = await repo.update(tx, id, { status }, ctx.user.id);
     if (status === 'INACTIVE') await revokeAllForUser(tx, id);
+    invalidateAuthUser(id);
     await recordAudit(tx, ctx, { action: status === 'ACTIVE' ? 'USER_ACTIVATED' : 'USER_DEACTIVATED', module: 'USERS', entityType: 'user', entityId: id, previous: { status: before.status }, next: { status }, description: `User ${before.username} ${status.toLowerCase()}` });
     return toCamel(after);
   });
@@ -64,8 +67,9 @@ export async function resetPassword(ctx, id, newPassword) {
   return withTx(async (tx) => {
     const user = await repo.findById(tx, id);
     if (!user) throw notFound('User');
-    await repo.update(tx, id, { passwordHash: await hash(temp) }, ctx.user.id);
+    await repo.update(tx, id, { passwordHash: await hash(temp), failedAttempts: 0, lockedUntil: null }, ctx.user.id);
     await revokeAllForUser(tx, id);
+    invalidateAuthUser(id);
     await recordAudit(tx, ctx, { action: 'PASSWORD_RESET', module: 'AUTH', entityType: 'user', entityId: id, description: `Password reset for ${user.username} by admin` });
     return newPassword ? { reset: true } : { reset: true, temporaryPassword: temp };
   });

@@ -70,7 +70,7 @@ function RecordPaymentModal({ projectId, onClose, onDone }) {
   );
 }
 
-export default function PaymentsPanel({ project, role, onChanged }) {
+export default function PaymentsPanel({ project, role, onChanged, showInvoice = true }) {
   const { data, loading, error, reload } = useFetch(() => unwrap(api.get(`/projects/${project.id}/payments?limit=50`)), [project.id]);
   const [recording, setRecording] = useState(false);
   const refresh = () => { reload(); onChanged?.(); };
@@ -81,7 +81,7 @@ export default function PaymentsPanel({ project, role, onChanged }) {
       <Async loading={loading} error={error} onRetry={reload} empty={data?.length === 0} emptyText="No payments recorded">
         <div className="card table-wrap">
           <table className="table">
-            <thead><tr><th>Date</th><th>Type</th><th>Method</th><th>Reference</th><th className="right">Amount</th><th style={{ paddingLeft: "2rem" }}>Invoice</th></tr></thead>
+            <thead><tr><th>Date</th><th>Type</th><th>Method</th><th>Reference</th><th className="right">Amount</th>{showInvoice && <th style={{ paddingLeft: "2rem" }}>Invoice</th>}</tr></thead>
             <tbody>
               {data?.map((p) => (
                 <tr key={p.id}>
@@ -89,7 +89,7 @@ export default function PaymentsPanel({ project, role, onChanged }) {
                   <td>{p.entryType === 'PAYMENT' ? label(p.paymentType) : <StatusBadge status={p.entryType} />}</td>
                   <td>{label(p.paymentMethod)}</td><td>{p.referenceNumber}<div className="small muted">by {p.recordedByName}</div></td>
                   <td className="right" style={{ color: p.amount < 0 ? 'var(--error)' : undefined }}>{inr(p.amount)}</td>
-                  <td style={{ paddingLeft: "2rem" }}><InvoiceLinks payment={p} /></td>
+                  {showInvoice && <td style={{ paddingLeft: "2rem" }}><InvoiceLinks payment={p} /></td>}
                 </tr>
               ))}
             </tbody>

@@ -20,6 +20,8 @@ export function insert(exec, b) {
     dueDate: b.dueDate ?? null,
     description: b.description ?? null,
     category: b.category,
+    paymentMode: b.paymentMode ?? null,
+    paymentReference: b.paymentReference ?? null,
     status: 'PENDING_ADMIN_REVIEW',
   }));
 }
@@ -67,7 +69,7 @@ export function setStatus(exec, id, status, extra = {}) {
 
 export async function updateFields(exec, id, f) {
   const patch = {};
-  for (const k of ['vendorName', 'invoiceNumber', 'amount', 'taxAmount', 'billDate', 'dueDate', 'description', 'category']) {
+  for (const k of ['vendorName', 'invoiceNumber', 'amount', 'taxAmount', 'billDate', 'dueDate', 'description', 'category', 'paymentMode', 'paymentReference']) {
     if (f[k] !== undefined) patch[k] = f[k];
   }
   if (!Object.keys(patch).length) return;
@@ -86,14 +88,16 @@ async function hydrateBills(exec, bills) {
   const [versionFiles, clarifications] = await Promise.all([
     exec.getRepository(VendorBillVersionEntity)
       .createQueryBuilder('v')
-      .innerJoin('v.file', 'f')
+      .leftJoin('v.file', 'f')
       .select([
         'v.bill_id AS "billId"',
         'v.version_no AS "versionNo"',
         'f.id AS "fileId"',
         'f.original_name AS "fileName"',
+        'f.external_url AS "fileUrl"',
+        'f.mime_type AS "fileMimeType"',
       ])
-      .where('v.bill_id IN (:...ids)', { ids })
+      .where('v.bill_id IN (:...ids) AND v.file_id IS NOT NULL', { ids })
       .getRawMany(),
     exec.getRepository(VendorBillReviewEntity)
       .createQueryBuilder('r')
@@ -105,7 +109,12 @@ async function hydrateBills(exec, bills) {
 
   const fileMap = new Map();
   for (const vf of versionFiles) {
-    fileMap.set(`${vf.billId}:${vf.versionNo}`, { id: vf.fileId, name: vf.fileName });
+    fileMap.set(`${vf.billId}:${vf.versionNo}`, {
+      id: vf.fileId,
+      name: vf.fileName,
+      url: vf.fileUrl ?? null,
+      mimeType: vf.fileMimeType ?? null,
+    });
   }
   const clarifMap = new Map();
   for (const c of clarifications) {
@@ -121,12 +130,14 @@ async function hydrateBills(exec, bills) {
       submittedByName: submittedByUser?.fullName ?? null,
       currentFileId: curFile?.id ?? null,
       currentFileName: curFile?.name ?? null,
+      currentFileUrl: curFile?.url ?? null,
+      currentFileMimeType: curFile?.mimeType ?? null,
       lastClarification: clarifMap.get(b.id) ?? null,
     };
   });
 }
 
-export async function list(exec, { user, projectId, pmId, vendor, status, dateFrom, dateTo, minAmount, maxAmount, q, page, limit }) {
+function buildListQuery(exec, { user, projectId, pmId, vendor, status, category, dateFrom, dateTo, minAmount, maxAmount, q }) {
   const qb = exec.getRepository(VendorBillEntity).createQueryBuilder('b');
   if (user.role !== 'ADMIN') {
     qb.andWhere(
@@ -145,25 +156,43 @@ export async function list(exec, { user, projectId, pmId, vendor, status, dateFr
   if (pmId) qb.andWhere('b.submitted_by = :pmId', { pmId });
   if (vendor) qb.andWhere('b.vendor_name ILIKE :vendor', { vendor: `%${vendor}%` });
   if (status) qb.andWhere('b.status = :status', { status });
+  if (category) qb.andWhere('LOWER(b.category) = LOWER(:category)', { category });
   if (dateFrom) qb.andWhere('b.bill_date >= :dateFrom', { dateFrom });
   if (dateTo) qb.andWhere('b.bill_date <= :dateTo', { dateTo });
   if (minAmount !== undefined) qb.andWhere('b.amount >= :minAmount', { minAmount });
   if (maxAmount !== undefined) qb.andWhere('b.amount <= :maxAmount', { maxAmount });
   if (q) qb.andWhere('(b.invoice_number ILIKE :q OR b.vendor_name ILIKE :q)', { q: `%${q}%` });
+  return qb;
+}
 
-  const total = await qb.getCount();
-  const rows = await qb
+export async function list(exec, { page, limit, ...filters }) {
+  const qb = buildListQuery(exec, filters);
+  const [total, rows] = await Promise.all([
+    qb.getCount(),
+    qb.clone()
+      .withDeleted()
+      .innerJoinAndSelect('b.project', 'p')
+      .innerJoinAndSelect('b.submittedByUser', 'u')
+      .addSelect("CASE WHEN b.status = 'PENDING_ADMIN_REVIEW' THEN 1 ELSE 0 END", 'is_pending')
+      .orderBy('is_pending', 'DESC')
+      .addOrderBy('b.createdAt', 'DESC')
+      .limit(limit)
+      .offset(offsetOf(page, limit))
+      .getMany(),
+  ]);
+
+  return { rows: await hydrateBills(exec, rows), total };
+}
+
+export async function listAll(exec, filters) {
+  const rows = await buildListQuery(exec, filters)
     .withDeleted()
     .innerJoinAndSelect('b.project', 'p')
     .innerJoinAndSelect('b.submittedByUser', 'u')
-    .addSelect("CASE WHEN b.status = 'PENDING_ADMIN_REVIEW' THEN 1 ELSE 0 END", 'is_pending')
-    .orderBy('is_pending', 'DESC')
-    .addOrderBy('b.createdAt', 'DESC')
-    .limit(limit)
-    .offset(offsetOf(page, limit))
+    .orderBy('b.billDate', 'ASC')
+    .addOrderBy('b.createdAt', 'ASC')
     .getMany();
-
-  return { rows: await hydrateBills(exec, rows), total };
+  return hydrateBills(exec, rows);
 }
 
 export async function getDetail(exec, id) {
@@ -179,11 +208,33 @@ export async function getDetail(exec, id) {
   return hydrated;
 }
 
+export async function listCustomCategories(exec, user) {
+  const qb = exec.getRepository(VendorBillEntity)
+    .createQueryBuilder('b')
+    .select('DISTINCT b.category', 'category')
+    .where("b.category IS NOT NULL AND btrim(b.category) <> ''");
+  if (user.role !== 'ADMIN') {
+    qb.andWhere(
+      (sub) => {
+        const sq = sub.subQuery()
+          .select('1')
+          .from(ProjectAssignmentEntity, 'x')
+          .where("x.project_id = b.project_id AND x.user_id = :authUserId AND x.assignment_role = 'PROJECT_MANAGER' AND x.is_active = true")
+          .getQuery();
+        return `EXISTS ${sq}`;
+      },
+      { authUserId: user.id },
+    );
+  }
+  const rows = await qb.getRawMany();
+  return rows.map((r) => r.category).filter(Boolean);
+}
+
 export async function history(exec, id) {
   const [versionRows, attachmentRows, reviewRows] = await Promise.all([
     exec.getRepository(VendorBillVersionEntity)
       .createQueryBuilder('v')
-      .innerJoinAndSelect('v.file', 'f')
+      .leftJoinAndSelect('v.file', 'f')
       .innerJoinAndSelect('v.submittedByUser', 'u')
       .where('v.bill_id = :id', { id })
       .orderBy('v.versionNo', 'ASC')

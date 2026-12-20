@@ -9,6 +9,8 @@ import PostUpdateModal from '../../features/projects/PostUpdateModal.jsx';
 import { BillsTable, BillFormModal } from '../../features/bills/Bills.jsx';
 import ProjectView from '../shared/ProjectView.jsx';
 
+const SHOW_DASHBOARD_BILLS = false;
+
 export function PMDashboard() {
   const { user } = useAuth();
   const { data, loading, error, reload } = useFetch(() => unwrap(api.get('/pm/dashboard')), []);
@@ -22,19 +24,21 @@ export function PMDashboard() {
         <h1>Namaste, {user.fullName} 👋</h1>
         <p className="muted">Post an update — customers see it instantly.</p>
       </div>
-      <section className="card stack" aria-label="Bills and invoices">
-        <div className="row between">
-          <h2 style={{ margin: 0 }}>Bills &amp; Invoices</h2>
-          <button className="btn action" disabled={!projects.length} onClick={() => setBilling(true)}>+ Add Bill / Invoice</button>
-        </div>
-        <div className="grid cols-4">
-          <Stat label="Awaiting review" value={counts.PENDING_ADMIN_REVIEW ?? 0} />
-          <Stat label="Clarification needed" value={counts.CLARIFICATION_REQUIRED ?? 0} />
-          <Stat label="Approved" value={counts.APPROVED ?? 0} />
-          <Stat label="Paid" value={counts.PAID ?? 0} />
-        </div>
-        <Link to="/pm/bills" className="btn sm ghost" style={{ alignSelf: "flex-start" }}>View all bills →</Link>
-      </section>
+      {SHOW_DASHBOARD_BILLS && (
+        <section className="card stack" aria-label="Bills and invoices">
+          <div className="row between">
+            <h2 style={{ margin: 0 }}>Bills &amp; Invoices</h2>
+            <button className="btn action" disabled={!projects.length} onClick={() => setBilling(true)}>+ Add Bill / Invoice</button>
+          </div>
+          <div className="grid cols-4">
+            <Stat label="Awaiting review" value={counts.PENDING_ADMIN_REVIEW ?? 0} />
+            <Stat label="Clarification needed" value={counts.CLARIFICATION_REQUIRED ?? 0} />
+            <Stat label="Approved" value={counts.APPROVED ?? 0} />
+            <Stat label="Paid" value={counts.PAID ?? 0} />
+          </div>
+          <Link to="/pm/bills" className="btn sm ghost" style={{ alignSelf: "flex-start" }}>View all bills →</Link>
+        </section>
+      )}
       <section className="stack">
         <h2>Your projects</h2>
         <Async loading={loading} error={error} onRetry={reload} empty={projects.length === 0} emptyText="No projects assigned to you yet">
@@ -44,7 +48,7 @@ export function PMDashboard() {
         </Async>
       </section>
       {posting && <PostUpdateModal project={posting} onClose={() => setPosting(null)} onDone={() => { setPosting(null); reload(); }} />}
-      {billing && <BillFormModal projects={projects} onClose={() => setBilling(false)} onDone={() => { setBilling(false); reload(); }} />}
+      {SHOW_DASHBOARD_BILLS && billing && <BillFormModal projects={projects} onClose={() => setBilling(false)} onDone={() => { setBilling(false); reload(); }} />}
     </div>
   );
 }
@@ -66,15 +70,11 @@ export const PMProjectPage = () => {
 };
 
 export function PMBills() {
-  const [key, setKey] = useState(0);
-  const [billing, setBilling] = useState(false);
   const projects = useFetch(() => unwrap(api.get('/projects?limit=100')), []);
   return (
     <div className="stack">
-      <div className="row between"><h1>Bills &amp; Invoices</h1>
-        <button className="btn action" disabled={!projects.data?.length} onClick={() => setBilling(true)}>+ Add Bill / Invoice</button></div>
-      <BillsTable role="PROJECT_MANAGER" refreshKey={key} />
-      {billing && <BillFormModal projects={projects.data} onClose={() => setBilling(false)} onDone={() => { setBilling(false); setKey((k) => k + 1); }} />}
+      <h1>Bills &amp; Invoices</h1>
+      <BillsTable role="PROJECT_MANAGER" projects={projects.data ?? []} canAdd />
     </div>
   );
 }

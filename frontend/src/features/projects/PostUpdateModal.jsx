@@ -7,12 +7,14 @@ import { Field } from '../../components/common/ui.jsx';
 import { FilePicker } from '../../components/common/Files.jsx';
 import { required, positive, percent, collect } from '../../utils/validators.js';
 
+export const SHOW_MATERIAL_AND_APPROVAL = false;
 const TYPES = [['PROGRESS', 'Progress'], ['MATERIAL', 'Material'], ['APPROVAL_REQUEST', 'Request Approval']];
+const VISIBLE_TYPES = SHOW_MATERIAL_AND_APPROVAL ? TYPES : TYPES.filter(([k]) => k === 'PROGRESS');
 const blankOption = () => ({ label: '', priceNote: '', additionalCharge: '' });
 
 export default function PostUpdateModal({ project, initialType = 'PROGRESS', onClose, onDone }) {
   const toast = useToast();
-  const [type, setType] = useState(initialType);
+  const [type, setType] = useState(SHOW_MATERIAL_AND_APPROVAL ? initialType : 'PROGRESS');
   const [f, setF] = useState({ progressPercentage: Math.round(project.overallProgress), deliveryStatus: 'DELIVERED' });
   const [options, setOptions] = useState([blankOption(), blankOption()]);
   const [photos, setPhotos] = useState([]);
@@ -69,9 +71,11 @@ export default function PostUpdateModal({ project, initialType = 'PROGRESS', onC
   return (
     <Modal title={`Post update — ${project.name}`} onClose={onClose}>
       <form onSubmit={submit} noValidate>
-        <div className="tabs" role="tablist">
-          {TYPES.map(([k, l]) => <button type="button" key={k} role="tab" aria-selected={type === k} className={type === k ? 'active' : ''} onClick={() => { setType(k); setErrors({}); }}>{l}</button>)}
-        </div>
+        {VISIBLE_TYPES.length > 1 && (
+          <div className="tabs" role="tablist">
+            {VISIBLE_TYPES.map(([k, l]) => <button type="button" key={k} role="tab" aria-selected={type === k} className={type === k ? 'active' : ''} onClick={() => { setType(k); setErrors({}); }}>{l}</button>)}
+          </div>
+        )}
 
         {type === 'PROGRESS' && (<>
           {staged && (

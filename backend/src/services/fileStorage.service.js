@@ -119,7 +119,7 @@ export const storage = {
   },
 };
 
-const CATEGORIES = new Set(['projects', 'project-updates', 'vendor-bills', 'decisions', 'payments', 'profiles']);
+const CATEGORIES = new Set(['projects', 'project-updates', 'vendor-bills', 'decisions', 'payments', 'profiles', 'documents']);
 // Allowed by *detected* content (magic bytes), not by client-supplied extension/MIME.
 export const ALLOWED = {
   'image/jpeg': 'jpg',
@@ -130,6 +130,8 @@ export const ALLOWED = {
   'video/quicktime': 'mov',
   'video/x-m4v': 'm4v',
   'application/pdf': 'pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
 };
 
 export async function saveUploadedFile(exec, file, {
@@ -139,11 +141,12 @@ export async function saveUploadedFile(exec, file, {
   visibility = 'PROJECT',
   allowedPrefixes = null,
   invalidTypeMessage = null,
+  storeRawInCloudinary = false,
 }) {
   if (!CATEGORIES.has(category)) throw new AppError(500, 'Invalid storage category');
   const detected = await fileTypeFromBuffer(file.buffer);
   if (!detected || !ALLOWED[detected.mime]) {
-    throw new AppError(400, `"${file.originalname}" is not an allowed file type (JPEG, PNG, WebP, MP4, WebM, MOV or PDF)`);
+    throw new AppError(400, `"${file.originalname}" is not an allowed file type (JPEG, PNG, WebP, MP4, WebM, MOV, PDF, DOCX or XLSX)`);
   }
   if (allowedPrefixes && !allowedPrefixes.some((p) => detected.mime.startsWith(p) || detected.mime === p)) {
     throw new AppError(400, invalidTypeMessage || `"${file.originalname}" is not an allowed file type for this field`);
@@ -165,15 +168,16 @@ export async function saveUploadedFile(exec, file, {
   const checksum = crypto.createHash('sha256').update(file.buffer).digest('hex');
 
   const isMedia = isImage || isVideo;
-  const useCloudinary = isMedia && cloudinaryAdapter.isEnabled();
+  const useCloudinary = (isMedia || storeRawInCloudinary) && cloudinaryAdapter.isEnabled();
 
   if (useCloudinary) {
     const folder = `${config.cloudinary.folder}/${category}/${yyyy}/${mm}`;
+    const resourceType = isVideo ? 'video' : isImage ? 'image' : 'raw';
     const uploaded = await cloudinaryAdapter.put({
       buffer: file.buffer,
       folder,
-      publicId: fileUuid,
-      resourceType: isVideo ? 'video' : 'image',
+      publicId: isMedia ? fileUuid : `${fileUuid}.${ext}`,
+      resourceType,
     });
     try {
       const fileRepo = exec.getRepository(FileEntity);

@@ -5,6 +5,39 @@ import { UserEntity } from '../entities/index.js';
 import { AppError, forbidden } from '../utils/errors.js';
 import { asyncHandler, requestContext } from '../utils/helpers.js';
 
+const AUTH_CACHE_TTL_MS = 15_000;
+const AUTH_CACHE_MAX = 500;
+const authUserCache = new Map();
+
+export function invalidateAuthUser(userId) {
+  if (userId) authUserCache.delete(userId);
+}
+
+export function clearAuthUserCache() {
+  authUserCache.clear();
+}
+
+async function loadActiveUser(userId) {
+  const now = Date.now();
+  const cached = authUserCache.get(userId);
+  if (cached && cached.expiresAt > now) return cached.user;
+  if (cached) authUserCache.delete(userId);
+
+  const u = await getRepo(UserEntity).findOne({
+    select: { id: true, username: true, fullName: true, role: true, status: true },
+    where: { id: userId },
+  });
+  if (!u || u.status !== 'ACTIVE') return null;
+
+  const entry = { id: u.id, username: u.username, fullName: u.fullName, role: u.role };
+  if (authUserCache.size >= AUTH_CACHE_MAX) {
+    const oldestKey = authUserCache.keys().next().value;
+    if (oldestKey) authUserCache.delete(oldestKey);
+  }
+  authUserCache.set(userId, { user: entry, expiresAt: now + AUTH_CACHE_TTL_MS });
+  return entry;
+}
+
 export const authenticate = asyncHandler(async (req, res, next) => {
   const header = req.get('authorization');
   const token = req.cookies?.access_token || (header?.startsWith('Bearer ') ? header.slice(7) : null);
@@ -15,13 +48,10 @@ export const authenticate = asyncHandler(async (req, res, next) => {
   } catch {
     throw new AppError(401, 'Session expired or invalid');
   }
-  // Load from DB on every request so deactivation takes effect immediately.
-  const u = await getRepo(UserEntity).findOne({
-    select: { id: true, username: true, fullName: true, role: true, status: true },
-    where: { id: payload.sub },
-  });
-  if (!u || u.status !== 'ACTIVE') throw new AppError(401, 'Account is not active');
-  req.user = { id: u.id, username: u.username, fullName: u.fullName, role: u.role };
+  // Cached briefly (15s) to avoid an extra DB round-trip per API call; invalidated immediately on status/role/delete changes.
+  const u = await loadActiveUser(payload.sub);
+  if (!u) throw new AppError(401, 'Account is not active');
+  req.user = u;
   req.ctx = requestContext(req);
   next();
 });

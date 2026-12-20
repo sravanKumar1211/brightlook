@@ -19,50 +19,29 @@ const router = Router();
 router.use(authenticate);
 
 router.get('/admin/dashboard', authorize('ADMIN'), asyncHandler(async (req, res) => {
-  const exec = getManager();
-  const [
-    activeProjects,
-    completedProjects,
-    pendingApprovals,
-    billsAwaitingReview,
-    totalCustomers,
-    totalProjectManagers,
-    contractRow,
-    receivedRow,
-  ] = await Promise.all([
-    exec.getRepository(ProjectEntity).countBy({
-      status: In(['IN_PROGRESS', 'NOT_STARTED', 'PLANNED', 'ON_HOLD']),
-    }),
-    exec.getRepository(ProjectEntity).countBy({ status: 'COMPLETED' }),
-    exec.getRepository(ApprovalRequestEntity).countBy({ status: 'PENDING' }),
-    exec.getRepository(VendorBillEntity).countBy({
-      status: In(['PENDING_ADMIN_REVIEW', 'RESUBMITTED']),
-    }),
-    exec.getRepository(UserEntity).countBy({ role: 'CUSTOMER', status: 'ACTIVE' }),
-    exec.getRepository(UserEntity).countBy({ role: 'PROJECT_MANAGER', status: 'ACTIVE' }),
-    exec.getRepository(ProjectEntity)
-      .createQueryBuilder('p')
-      .select('COALESCE(SUM(p.contract_amount), 0)', 'n')
-      .where("p.status NOT IN ('CANCELLED', 'ARCHIVED')")
-      .getRawOne(),
-    exec.getRepository(CustomerPaymentEntity)
-      .createQueryBuilder('cp')
-      .innerJoin('cp.project', 'p')
-      .select('COALESCE(SUM(cp.amount), 0)', 'n')
-      .getRawOne(),
-  ]);
+  const [row] = await getManager().query(`
+    SELECT
+      (SELECT COUNT(*)::int FROM projects WHERE deleted_at IS NULL AND status IN ('IN_PROGRESS','NOT_STARTED','PLANNED','ON_HOLD')) AS "activeProjects",
+      (SELECT COUNT(*)::int FROM projects WHERE deleted_at IS NULL AND status = 'COMPLETED') AS "completedProjects",
+      (SELECT COUNT(*)::int FROM approval_requests WHERE status = 'PENDING') AS "pendingApprovals",
+      (SELECT COUNT(*)::int FROM vendor_bills WHERE status IN ('PENDING_ADMIN_REVIEW','RESUBMITTED')) AS "billsAwaitingReview",
+      (SELECT COUNT(*)::int FROM users WHERE role = 'CUSTOMER' AND status = 'ACTIVE') AS "totalCustomers",
+      (SELECT COUNT(*)::int FROM users WHERE role = 'PROJECT_MANAGER' AND status = 'ACTIVE') AS "totalProjectManagers",
+      (SELECT COALESCE(SUM(contract_amount), 0) FROM projects WHERE deleted_at IS NULL AND status NOT IN ('CANCELLED','ARCHIVED')) AS "totalContractValue",
+      (SELECT COALESCE(SUM(cp.amount), 0) FROM customer_payments cp INNER JOIN projects p ON p.id = cp.project_id WHERE p.deleted_at IS NULL) AS "paymentsReceived"
+  `);
 
-  const totalContractValue = Number(contractRow?.n ?? 0);
-  const paymentsReceived = Number(receivedRow?.n ?? 0);
+  const totalContractValue = Number(row?.totalContractValue ?? 0);
+  const paymentsReceived = Number(row?.paymentsReceived ?? 0);
   const outstandingReceivables = Math.max(0, Math.round((totalContractValue - paymentsReceived) * 100) / 100);
 
   send(res, 'Dashboard retrieved', {
-    activeProjects,
-    completedProjects,
-    pendingApprovals,
-    billsAwaitingReview,
-    totalCustomers,
-    totalProjectManagers,
+    activeProjects: Number(row?.activeProjects ?? 0),
+    completedProjects: Number(row?.completedProjects ?? 0),
+    pendingApprovals: Number(row?.pendingApprovals ?? 0),
+    billsAwaitingReview: Number(row?.billsAwaitingReview ?? 0),
+    totalCustomers: Number(row?.totalCustomers ?? 0),
+    totalProjectManagers: Number(row?.totalProjectManagers ?? 0),
     totalContractValue,
     paymentsReceived,
     outstandingReceivables,

@@ -21,6 +21,7 @@ import {
   VendorBillAttachmentEntity,
   VendorBillReviewEntity,
   CustomerPaymentEntity,
+  ProjectDocumentEntity,
   NotificationEntity,
   FileEntity,
   UserEntity,
@@ -28,6 +29,7 @@ import {
 import { AppError, notFound } from '../../utils/errors.js';
 import { recordAudit } from '../../services/auditLog.service.js';
 import { storage } from '../../services/fileStorage.service.js';
+import { invalidateAuthUser } from '../../middleware/auth.js';
 
 // Permanent (hard) deletes. Admin-only; callers must send confirm:"DELETE".
 // The audit trail is kept (audit_logs has no foreign keys) and records what was destroyed.
@@ -98,6 +100,7 @@ export async function purgeProject(ctx, id) {
     }
     await tx.getRepository(VendorBillEntity).delete({ projectId: id });
     await tx.getRepository(CustomerPaymentEntity).delete({ projectId: id });
+    await tx.getRepository(ProjectDocumentEntity).delete({ projectId: id });
     await tx.getRepository(NotificationEntity).delete({ projectId: id });
     await tx.getRepository(ProjectProgressHistoryEntity).delete({ projectId: id });
     await tx.getRepository(ProjectAssignmentEntity).delete({ projectId: id });
@@ -127,7 +130,7 @@ export async function purgeBill(ctx, id) {
       tx.getRepository(VendorBillVersionEntity).find({ select: { fileId: true }, where: { billId: id } }),
       tx.getRepository(VendorBillAttachmentEntity).find({ select: { fileId: true }, where: { billId: id } }),
     ]);
-    const fileIds = [...new Set([...versionFiles.map((v) => v.fileId), ...attachFiles.map((a) => a.fileId)])];
+    const fileIds = [...new Set([...versionFiles.map((v) => v.fileId), ...attachFiles.map((a) => a.fileId)].filter(Boolean))];
     filesToRemove = fileIds.length
       ? await tx.getRepository(FileEntity).find({
         select: { id: true, relativePath: true, storedName: true, storageProvider: true, resourceType: true, mimeType: true },
@@ -203,6 +206,7 @@ export async function purgeUser(ctx, id) {
       await tx.getRepository(NotificationEntity).delete({ recipientId: id });
       await tx.getRepository(ProjectAssignmentEntity).delete({ userId: id });
       await tx.getRepository(UserEntity).delete(id); // refresh tokens cascade
+      invalidateAuthUser(id);
       await recordAudit(tx, ctx, {
         action: 'USER_HARD_DELETED', module: 'USERS', entityType: 'user', entityId: id,
         previous: { username: u.username, fullName: u.fullName, role: u.role }, description: `User ${u.username} permanently deleted`

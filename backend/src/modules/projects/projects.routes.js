@@ -9,6 +9,7 @@ import { nested as decisionsRouter } from '../decisions/decisions.routes.js';
 import { nested as paymentsRouter } from '../payments/payments.routes.js';
 import ledgerRouter from '../ledger/ledger.routes.js';
 import { stagesRouter, eventsRouter, stageInput } from '../stages/stages.routes.js';
+import documentsRouter from '../documents/documents.routes.js';
 
 export const STATUSES = ['PLANNED', 'NOT_STARTED', 'IN_PROGRESS', 'ON_HOLD', 'COMPLETED', 'CANCELLED', 'ARCHIVED'];
 const status = z.enum(STATUSES);
@@ -33,7 +34,11 @@ const createBody = z.object(fields).refine(
   (b) => !b.startDate || !b.expectedCompletionDate || b.expectedCompletionDate >= b.startDate,
   { message: 'Expected completion cannot be before start date', path: ['expectedCompletionDate'] })
   .refine((b) => !b.stages?.length || b.startDate, { message: 'Set a start date to schedule the construction stages', path: ['startDate'] })
-  .refine((b) => !b.stages?.length || Math.abs(b.stages.reduce((a, s) => a + s.weightPercent, 0) - 100) <= 0.01, { message: 'Stage percentages must add up to 100%', path: ['stages'] });
+  .refine((b) => {
+    if (!b.stages?.length) return true;
+    const total = b.stages.reduce((a, s) => a + s.weightPercent, 0);
+    return total >= 1 && total <= 100.01;
+  }, { message: 'Total stage percentage must be between 1% and 100%', path: ['stages'] });
 const updateBody = z.object(Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, v.optional()])));
 const listQuery = z.object({
   ...pageQuery,
@@ -60,4 +65,5 @@ router.use('/:id/payments', paymentsRouter);
 router.use('/:id/ledger', ledgerRouter);
 router.use('/:id/stages', stagesRouter);
 router.use('/:id/events', eventsRouter);
+router.use('/:id/documents', documentsRouter);
 export default router;

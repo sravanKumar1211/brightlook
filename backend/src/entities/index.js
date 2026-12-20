@@ -19,6 +19,7 @@ import {
   VendorBillReviewEntity,
 } from './bill.entity.js';
 import { CustomerPaymentEntity } from './payment.entity.js';
+import { ProjectDocumentEntity } from './document.entity.js';
 import { NotificationEntity, AuditLogEntity } from './system.entity.js';
 
 export const ALL_ENTITIES = [
@@ -46,6 +47,7 @@ export const ALL_ENTITIES = [
   VendorBillAttachmentEntity,
   VendorBillReviewEntity,
   CustomerPaymentEntity,
+  ProjectDocumentEntity,
   NotificationEntity,
   AuditLogEntity,
 ];
@@ -75,6 +77,7 @@ export {
   VendorBillAttachmentEntity,
   VendorBillReviewEntity,
   CustomerPaymentEntity,
+  ProjectDocumentEntity,
   NotificationEntity,
   AuditLogEntity,
 };

@@ -117,9 +117,11 @@ describe('construction stage planning', () => {
     expect(weeks.every((w) => w.length === 7)).toBe(true);
     expect(weeks.flat()).toContain('2026-01-31');
   });
-  it('requires percentages to total 100 and a start date', () => {
+  it('validates stage percentages are between 1 and 100 and requires a start date', () => {
     expect(validatePlan(plan, '2026-01-01')).toBe('');
-    expect(validatePlan([{ ...plan[0], weightPercent: 20 }, plan[1]], '2026-01-01')).toMatch(/100%/);
+    expect(validatePlan([{ ...plan[0], weightPercent: 50 }], '2026-01-01')).toBe('');
+    expect(validatePlan([{ ...plan[0], weightPercent: 0 }], '2026-01-01')).toMatch(/between 1 and 100/);
+    expect(validatePlan([{ ...plan[0], weightPercent: 60 }, { ...plan[1], weightPercent: 60 }], '2026-01-01')).toMatch(/between 1% and 100%/);
     expect(validatePlan(plan, '')).toMatch(/start date/);
     expect(validatePlan([], '')).toBe('');
   });

@@ -74,6 +74,85 @@ function UserDetailModal({ id, onClose }) {
   );
 }
 
+function ResetPasswordModal({ user, onClose, onDone }) {
+  const toast = useToast();
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [show, setShow] = useState(false);
+  const [errors, setErrors] = useState({});
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    const found = collect({
+      newPassword: minLen(newPassword, 8, 'New password'),
+      confirmPassword: !confirmPassword
+        ? 'Confirm the new password'
+        : confirmPassword !== newPassword
+          ? 'Passwords do not match'
+          : '',
+    });
+    setErrors(found);
+    if (Object.keys(found).length) return;
+    setBusy(true);
+    try {
+      await api.post(`/users/${user.id}/reset-password`, { newPassword });
+      toast.success(`Password reset for ${user.fullName}`);
+      onDone();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title={`Reset password — ${user.fullName}`} onClose={onClose} size="small">
+      <form onSubmit={submit} noValidate>
+        <p className="small muted" style={{ marginTop: 0 }}>
+          Set a new password for <strong>{user.username}</strong> directly. Old password is not required. All their active sessions will be signed out.
+        </p>
+        <Field label="New password" error={errors.newPassword} htmlFor="rp-new">
+          <div className="row" style={{ flexWrap: 'nowrap', gap: '.4rem' }}>
+            <input
+              id="rp-new"
+              type={show ? 'text' : 'password'}
+              autoComplete="off"
+              placeholder="Minimum 8 characters"
+              value={newPassword}
+              onChange={(e) => {
+                setNewPassword(e.target.value);
+                if (errors.newPassword) setErrors((cur) => ({ ...cur, newPassword: '' }));
+              }}
+              autoFocus
+            />
+            <button type="button" className="btn ghost sm" onClick={() => setShow((v) => !v)}>
+              {show ? 'Hide' : 'Show'}
+            </button>
+          </div>
+        </Field>
+        <Field label="Confirm new password" error={errors.confirmPassword} htmlFor="rp-confirm">
+          <input
+            id="rp-confirm"
+            type={show ? 'text' : 'password'}
+            autoComplete="off"
+            placeholder="Re-enter new password"
+            value={confirmPassword}
+            onChange={(e) => {
+              setConfirmPassword(e.target.value);
+              if (errors.confirmPassword) setErrors((cur) => ({ ...cur, confirmPassword: '' }));
+            }}
+          />
+        </Field>
+        <div className="row" style={{ justifyContent: 'flex-end' }}>
+          <button type="button" className="btn ghost" disabled={busy} onClick={onClose}>Cancel</button>
+          <button className="btn action" disabled={busy}>{busy ? 'Resetting…' : 'Reset password'}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 export default function AdminUsers() {
   const toast = useToast();
   const [filters, setFilters] = useState({ q: '', role: '' });
@@ -83,7 +162,6 @@ export default function AdminUsers() {
   const [form, setForm] = useState(null);
   const [detail, setDetail] = useState(null);
   const [confirm, setConfirm] = useState(null);
-  const [tempPw, setTempPw] = useState(null);
   return (
     <div className="stack">
       <div className="row between"><h1>Manage logins</h1><button className="btn action" onClick={() => setForm({})}>+ New login</button></div>
@@ -118,17 +196,9 @@ export default function AdminUsers() {
           onConfirm={async () => { try { await api.patch(`/users/${confirm.u.id}/status`, { status: confirm.u.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE' }); toast.success('Status updated'); setConfirm(null); reload(); } catch (e) { toast.error(errorMessage(e)); setConfirm(null); } }} />
       )}
       {confirm?.type === 'reset' && (
-        <ConfirmDialog title="Reset password" message={`Generate a new temporary password for ${confirm.u.fullName}? All their sessions will be signed out.`} confirmText="Reset" onCancel={() => setConfirm(null)}
-          onConfirm={async () => { try { const r = await api.post(`/users/${confirm.u.id}/reset-password`, {}); setTempPw(r.data.data.temporaryPassword); setConfirm(null); } catch (e) { toast.error(errorMessage(e)); setConfirm(null); } }} />
+        <ResetPasswordModal user={confirm.u} onClose={() => setConfirm(null)} onDone={() => setConfirm(null)} />
       )}
       {confirm?.type === 'purge' && <PermanentDelete kind="user" id={confirm.u.id} name={confirm.u.fullName} onCancel={() => setConfirm(null)} onDeleted={() => { setConfirm(null); reload(); }} />}
-      {tempPw && (
-        <Modal title="Temporary password" onClose={() => setTempPw(null)} size="small">
-          <p>Share this with the user securely. It is shown only once.</p>
-          <pre className="diff" style={{ fontSize: '1rem' }}>{tempPw}</pre>
-          <button className="btn" onClick={() => setTempPw(null)}>Done</button>
-        </Modal>
-      )}
     </div>
   );
 }

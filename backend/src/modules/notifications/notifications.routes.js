@@ -15,14 +15,34 @@ router.get('/', validate({ query: z.object({ page: pageQuery.page, limit: pageQu
   asyncHandler(async (req, res) => {
     const { page, limit, unread } = req.valid.query;
     const repo = getRepo(NotificationEntity);
-    const qb = repo.createQueryBuilder('n').where('n.recipient_id = :userId', { userId: req.user.id });
+    const qb = repo.createQueryBuilder('n')
+      .select([
+        'n.id AS id',
+        'n.recipient_id AS "recipientId"',
+        'n.project_id AS "projectId"',
+        'n.notification_type AS "notificationType"',
+        'n.title AS title',
+        'n.message AS message',
+        'n.entity_type AS "entityType"',
+        'n.entity_id AS "entityId"',
+        'n.is_read AS "isRead"',
+        'n.created_at AS "createdAt"',
+        'COUNT(*) OVER()::int AS "_total"',
+      ])
+      .where('n.recipient_id = :userId', { userId: req.user.id });
     if (unread) qb.andWhere('n.is_read = false');
 
-    const [total, unreadCount, rows] = await Promise.all([
-      qb.getCount(),
-      repo.countBy({ recipientId: req.user.id, isRead: false }),
-      qb.orderBy('n.createdAt', 'DESC').limit(limit).offset(offsetOf(page, limit)).getMany(),
+    const [rawRows, unreadRow] = await Promise.all([
+      qb.orderBy('n.createdAt', 'DESC').limit(limit).offset(offsetOf(page, limit)).getRawMany(),
+      repo.createQueryBuilder('nu')
+        .select('COUNT(*)::int', 'n')
+        .where('nu.recipient_id = :userId AND nu.is_read = false', { userId: req.user.id })
+        .getRawOne(),
     ]);
+
+    const total = rawRows.length ? Number(rawRows[0]._total) : (page === 1 ? 0 : await repo.countBy({ recipientId: req.user.id, ...(unread ? { isRead: false } : {}) }));
+    const unreadCount = Number(unreadRow?.n ?? 0);
+    const rows = rawRows.map(({ _total, ...r }) => r);
 
     send(res, 'Notifications retrieved', rows, { ...pageMeta(page, limit, total), unreadCount });
   }));

@@ -224,9 +224,13 @@ describe('Workflow 4: vendor bill approval with revisions', () => {
   };
 
   it('PM submits a bill; validations and duplicate protection work', async () => {
-    expect((await submit(S.pmA)).status).toBe(400); // no file
     expect((await submit(S.pmA, { amount: '-5' }).attach('file', PDF, 'b.pdf')).status).toBe(400);
     expect((await submit(S.pm2A).attach('file', PDF, 'b.pdf')).status).toBe(403); // not their project
+    const noFile = await submit(S.pmA, { invoiceNumber: 'INV-NOFILE', category: 'Waterproofing' });
+    expect(noFile.status).toBe(201);
+    expect(noFile.body.data.currentFileId).toBeNull();
+    expect(noFile.body.data.category).toBe('Waterproofing');
+    expect((await S.pmA.delete(`/bills/${noFile.body.data.id}`)).status).toBe(200);
     const ok = await submit(S.pmA).attach('file', PDF, { filename: 'b.pdf', contentType: 'application/pdf' });
     expect(ok.status).toBe(201);
     S.bill = ok.body.data;

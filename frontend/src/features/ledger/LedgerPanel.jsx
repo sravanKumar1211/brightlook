@@ -2,7 +2,7 @@ import { useState } from 'react';
 import api, { apiUrl, unwrap } from '../../services/api.js';
 import { useFetch } from '../../hooks/useFetch.js';
 import { fmtDate, label } from '../../utils/format.js';
-import { Async } from '../../components/common/ui.jsx';
+import { Async, StatusBadge } from '../../components/common/ui.jsx';
 
 const money = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const amt = (n) => (n ? `₹${money.format(n)}` : '');
@@ -24,7 +24,7 @@ export default function LedgerPanel({ projectId }) {
         </div>
         <a className="btn sm ghost" href={csvUrl}>Download Excel</a>
       </div>
-      <Async loading={loading} error={error} onRetry={reload} empty={data && data.rows.length === 0 && !data.openingBalance} emptyText="No transactions yet. Customer payments appear as credits, paid vendor bills as debits.">
+      <Async loading={loading} error={error} onRetry={reload} empty={data && data.rows.length === 0 && !data.openingBalance} emptyText="No transactions yet. Customer payments appear as credits, vendor bills as debits.">
         {data && (
           <div className="card table-wrap">
             <table className="table" aria-label="Project ledger">
@@ -39,7 +39,13 @@ export default function LedgerPanel({ projectId }) {
                 {data.rows.map((r) => (
                   <tr key={`${r.kind}-${r.id}`}>
                     <td>{fmtDate(r.date)}</td>
-                    <td>{r.description}{r.reference && <div className="small muted">Ref: {r.reference}</div>}</td>
+                    <td>
+                      <div className="row" style={{ gap: '.4rem' }}>
+                        <span>{r.description}</span>
+                        {r.kind === 'VENDOR_PAYMENT' && r.status && <StatusBadge status={r.status} />}
+                      </div>
+                      {r.reference && <div className="small muted">Ref: {r.reference}</div>}
+                    </td>
                     <td className="right" style={{ color: 'var(--success)' }}>{amt(r.credit)}</td>
                     <td>{label(r.mode)}</td>
                     <td className="right" style={{ color: 'var(--error)' }}>{amt(r.debit)}</td>

@@ -135,13 +135,15 @@ export async function list(exec, { user, q, status, pmId, customerId, page, limi
     );
   }
 
-  const total = await qb.getCount();
-  const rows = await qb
-    .orderBy(SORTS[sort] ?? SORTS.created_at, order === 'asc' ? 'ASC' : 'DESC')
-    .addOrderBy('p.id', 'ASC')
-    .skip(offsetOf(page, limit))
-    .take(limit)
-    .getMany();
+  const [total, rows] = await Promise.all([
+    qb.getCount(),
+    qb.clone()
+      .orderBy(SORTS[sort] ?? SORTS.created_at, order === 'asc' ? 'ASC' : 'DESC')
+      .addOrderBy('p.id', 'ASC')
+      .skip(offsetOf(page, limit))
+      .take(limit)
+      .getMany(),
+  ]);
 
   return { rows: await hydrateProjects(exec, rows), total };
 }

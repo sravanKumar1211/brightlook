@@ -79,7 +79,7 @@ export async function list(exec, { q, role, status, page, limit }) {
 
 export async function update(exec, id, fields, updatedBy) {
   const patch = {};
-  for (const k of ['fullName', 'email', 'phone', 'role', 'status', 'passwordHash']) {
+  for (const k of ['fullName', 'email', 'phone', 'role', 'status', 'passwordHash', 'failedAttempts', 'lockedUntil']) {
     if (fields[k] !== undefined) patch[k] = fields[k];
   }
   if (!Object.keys(patch).length) return findById(exec, id);

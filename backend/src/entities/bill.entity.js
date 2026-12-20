@@ -41,7 +41,7 @@ export const VendorBillVersionEntity = new EntitySchema({
     id: { type: 'uuid', primary: true, generated: 'uuid' },
     billId: { name: 'bill_id', type: 'uuid' },
     versionNo: { name: 'version_no', type: 'int' },
-    fileId: { name: 'file_id', type: 'uuid' },
+    fileId: { name: 'file_id', type: 'uuid', nullable: true },
     amount: { type: 'numeric', precision: 14, scale: 2, transformer: numericTransformer },
     note: { type: 'text', nullable: true },
     submittedBy: { name: 'submitted_by', type: 'uuid' },

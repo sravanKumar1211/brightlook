@@ -658,7 +658,7 @@ function CrudMenu({ bill, role, currentUserId, onAction }) {
   };
 
   const isOwnerPm = role === 'PROJECT_MANAGER' && (!currentUserId || bill.submittedBy === currentUserId);
-  const canEdit = isOwnerPm && EDITABLE_BY_PM.has(bill.status);
+  const canEdit = (role === 'ADMIN' || isOwnerPm) && EDITABLE_BY_PM.has(bill.status);
   const canDeletePm = isOwnerPm && DELETABLE_BY_PM.has(bill.status);
   const fire = (type) => { setOpen(false); onAction(type, bill); };
 

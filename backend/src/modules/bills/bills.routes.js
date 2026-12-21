@@ -57,7 +57,7 @@ router.get('/categories', c.categories);
 router.get('/export', validate({ query: exportQuery }), c.exportXlsx);
 router.get('/:id', validate({ params: idParam }), c.get);
 router.get('/:id/history', validate({ params: idParam }), c.history);
-router.patch('/:id', authorize('PROJECT_MANAGER'), uploadFields([{ name: 'file', maxCount: 1 }]), validate({ params: idParam, body: editBody }), c.edit);
+router.patch('/:id', authorize('PROJECT_MANAGER', 'ADMIN'), uploadFields([{ name: 'file', maxCount: 1 }]), validate({ params: idParam, body: editBody }), c.edit);
 router.delete('/:id', authorize('PROJECT_MANAGER'), validate({ params: idParam }), c.remove);
 router.post('/:id/resubmit', authorize('PROJECT_MANAGER'), uploadFields([{ name: 'file', maxCount: 1 }, { name: 'attachments', maxCount: 5 }]),
   validate({ params: idParam, body: z.object({ note: z.string().trim().min(2, 'Add a response note').max(2000), amount: opt(money) }) }), c.resubmit);

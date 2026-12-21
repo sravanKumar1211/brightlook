@@ -214,7 +214,9 @@ export async function getHistory(user, id) {
 export async function editBill(ctx, id, body, files = {}) {
   return withTx(async (tx) => {
     const bill = await loadForUser(tx, ctx.user, id, { lock: true });
-    if (ctx.user.role !== 'PROJECT_MANAGER' || bill.submittedBy !== ctx.user.id) throw forbidden('Only the submitting project manager can edit this bill');
+    if (ctx.user.role !== 'ADMIN' && (ctx.user.role !== 'PROJECT_MANAGER' || bill.submittedBy !== ctx.user.id)) {
+      throw forbidden('Only the submitting project manager or admin can edit this bill');
+    }
     if (!EDITABLE_BY_PM.includes(bill.status)) throw new AppError(409, 'Approved, paid, or rejected bills cannot be edited');
     const patch = { ...body };
     const replacement = files?.file?.[0];

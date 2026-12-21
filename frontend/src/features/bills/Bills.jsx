@@ -419,7 +419,16 @@ function MediaPreview({ fileId, fileName, directUrl, mimeType, localFile, onZoom
   if (isImageFile(fileName, mimeType || '')) {
     return <img className="sheet-thumb" src={src} alt={fileName || 'Bill media'} loading="lazy" onClick={() => onZoom({ src, alt: fileName || 'Bill media' })} />;
   }
-  return <a className="sheet-pdf" href={fileUrl(fileId)} target="_blank" rel="noreferrer" title={fileName}>📄 PDF</a>;
+  return (
+    <button
+      type="button"
+      className="sheet-pdf"
+      title={`Preview ${fileName || 'PDF'}`}
+      onClick={() => onZoom({ type: 'pdf', fileId, fileName, directUrl, mimeType })}
+    >
+      📄 PDF
+    </button>
+  );
 }
 
 function BillRowEditor({
@@ -701,6 +710,64 @@ export function BillsTable({ role, params = {}, refreshKey = 0, projects = [], d
   const { data, meta, loading, error, reload } = useFetch(() => unwrap(api.get(`/bills?${qs}`)), [qs, refreshKey]);
   const [dialog, setDialog] = useState(null); // {type, bill}
   const [zoom, setZoom] = useState(null);
+  const [pdfPreviewUrl, setPdfPreviewUrl] = useState('');
+  const [pdfPreviewLoading, setPdfPreviewLoading] = useState(false);
+  const [pdfPreviewError, setPdfPreviewError] = useState('');
+  const [pdfDownloading, setPdfDownloading] = useState(false);
+
+  useEffect(() => {
+    if (zoom?.type !== 'pdf' || !zoom.fileId) {
+      setPdfPreviewUrl('');
+      setPdfPreviewError('');
+      setPdfPreviewLoading(false);
+      return undefined;
+    }
+    let active = true;
+    let objectUrl = '';
+    setPdfPreviewLoading(true);
+    setPdfPreviewError('');
+    api.get(`/files/${zoom.fileId}`, { responseType: 'blob' })
+      .then((res) => {
+        if (!active) return;
+        const blob = new Blob([res.data], { type: zoom.mimeType || 'application/pdf' });
+        objectUrl = URL.createObjectURL(blob);
+        setPdfPreviewUrl(objectUrl);
+      })
+      .catch((err) => {
+        if (active) setPreviewErrorSafe(err);
+      })
+      .finally(() => {
+        if (active) setPdfPreviewLoading(false);
+      });
+    function setPreviewErrorSafe(err) {
+      setPdfPreviewError(errorMessage(err));
+    }
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [zoom]);
+
+  const downloadPdf = async (item) => {
+    if (!item?.fileId) return;
+    setPdfDownloading(true);
+    try {
+      const res = await api.get(`/files/${item.fileId}?download=1`, { responseType: 'blob' });
+      const blob = new Blob([res.data], { type: item.mimeType || 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = item.fileName || 'bill.pdf';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setPdfDownloading(false);
+    }
+  };
   const [cameraTarget, setCameraTarget] = useState(null); // 'new' | bill.id
 
   const [newRow, setNewRow] = useState(null);
@@ -1070,7 +1137,29 @@ export function BillsTable({ role, params = {}, refreshKey = 0, projects = [], d
       {cameraTarget && (
         <CameraCaptureModal onClose={() => setCameraTarget(null)} onCapture={applyCameraFile} />
       )}
-      {zoom && (
+      {zoom?.type === 'pdf' && (
+        <Modal title={zoom.fileName || 'Bill PDF'} onClose={() => setZoom(null)} size="wide">
+          <div className="stack">
+            {pdfPreviewLoading ? (
+              <p className="muted">Loading preview…</p>
+            ) : pdfPreviewError ? (
+              <p className="error-text">{pdfPreviewError}</p>
+            ) : pdfPreviewUrl ? (
+              <iframe
+                src={pdfPreviewUrl}
+                title={zoom.fileName || 'Bill PDF'}
+                style={{ width: '100%', height: '70vh', border: '1px solid var(--border)', borderRadius: 'var(--radius)' }}
+              />
+            ) : null}
+            <div className="row" style={{ justifyContent: 'flex-end' }}>
+              <button type="button" className="btn action" disabled={pdfDownloading} onClick={() => downloadPdf(zoom)}>
+                {pdfDownloading ? 'Downloading…' : 'Download'}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {zoom && zoom.type !== 'pdf' && (
         <div className="lightbox" role="dialog" aria-modal="true" aria-label={zoom.alt} onClick={() => setZoom(null)}>
           <button type="button" className="lightbox-close" aria-label="Close preview" onClick={() => setZoom(null)}>✕</button>
           <img src={zoom.src} alt={zoom.alt} onClick={(e) => e.stopPropagation()} />

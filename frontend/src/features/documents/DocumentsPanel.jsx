@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import api, { errorMessage, fileUrl, toFormData, unwrap } from '../../services/api.js';
 import { useFetch } from '../../hooks/useFetch.js';
 import { useToast } from '../../context/ToastContext.jsx';
@@ -124,6 +124,10 @@ export default function DocumentsPanel({ projectId, role }) {
   const toast = useToast();
   const [uploading, setUploading] = useState(false);
   const [previewing, setPreviewing] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState('');
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState('');
+  const [downloadingId, setDownloadingId] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const { data, loading, error, reload } = useFetch(
     () => unwrap(api.get(`/projects/${projectId}/documents`)),
@@ -131,6 +135,58 @@ export default function DocumentsPanel({ projectId, role }) {
   );
   const docs = data ?? [];
   const canManage = role === 'ADMIN';
+
+  useEffect(() => {
+    if (!previewing) {
+      setPreviewUrl('');
+      setPreviewError('');
+      setPreviewLoading(false);
+      return undefined;
+    }
+    const canInline = previewing.mimeType?.startsWith('image/') || previewing.mimeType === 'application/pdf';
+    if (!canInline) return undefined;
+    let active = true;
+    let objectUrl = '';
+    setPreviewLoading(true);
+    setPreviewError('');
+    api.get(`/files/${previewing.fileId}`, { responseType: 'blob' })
+      .then((res) => {
+        if (!active) return;
+        const blob = new Blob([res.data], { type: previewing.mimeType || res.data?.type || 'application/octet-stream' });
+        objectUrl = URL.createObjectURL(blob);
+        setPreviewUrl(objectUrl);
+      })
+      .catch((err) => {
+        if (active) setPreviewError(errorMessage(err));
+      })
+      .finally(() => {
+        if (active) setPreviewLoading(false);
+      });
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [previewing]);
+
+  const downloadDoc = async (doc) => {
+    setDownloadingId(doc.id);
+    try {
+      const res = await api.get(`/files/${doc.fileId}?download=1`, { responseType: 'blob' });
+      const blob = new Blob([res.data], { type: doc.mimeType || res.data?.type || 'application/octet-stream' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = doc.fileName || doc.title || 'document';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setDownloadingId(null);
+    }
+  };
 
   const confirmDelete = async () => {
     try {
@@ -188,7 +244,9 @@ export default function DocumentsPanel({ projectId, role }) {
                     <td>
                       <div className="row" style={{ flexWrap: 'nowrap' }}>
                         <button type="button" className="btn sm ghost" onClick={() => setPreviewing(d)}>Preview</button>
-                        <a className="btn sm" href={downloadHref} download={d.fileName}>Download</a>
+                        <button type="button" className="btn sm" disabled={downloadingId === d.id} onClick={() => downloadDoc(d)}>
+                          {downloadingId === d.id ? 'Downloading…' : 'Download'}
+                        </button>
                         {canManage && (
                           <button type="button" className="btn sm danger" onClick={() => setDeleting(d)}>Delete</button>
                         )}
@@ -205,15 +263,19 @@ export default function DocumentsPanel({ projectId, role }) {
       {previewing && (
         <Modal title={previewing.title} onClose={() => setPreviewing(null)} size="wide">
           <div className="stack">
-            {previewing.mimeType?.startsWith('image/') ? (
+            {previewLoading ? (
+              <p className="muted">Loading preview…</p>
+            ) : previewError ? (
+              <p className="error-text">{previewError}</p>
+            ) : previewing.mimeType?.startsWith('image/') && previewUrl ? (
               <img
-                src={fileUrl(previewing.fileId, false, previewing.fileUrl)}
+                src={previewUrl}
                 alt={previewing.title}
                 style={{ maxWidth: '100%', maxHeight: '70vh', objectFit: 'contain', borderRadius: 'var(--radius)' }}
               />
-            ) : previewing.mimeType === 'application/pdf' ? (
+            ) : previewing.mimeType === 'application/pdf' && previewUrl ? (
               <iframe
-                src={fileUrl(previewing.fileId, false, previewing.fileUrl)}
+                src={previewUrl}
                 title={previewing.title}
                 style={{ width: '100%', height: '70vh', border: '1px solid var(--border)', borderRadius: 'var(--radius)' }}
               />
@@ -222,7 +284,9 @@ export default function DocumentsPanel({ projectId, role }) {
             )}
             <div className="row" style={{ justifyContent: 'flex-end' }}>
               <a className="btn ghost" href={fileUrl(previewing.fileId, false, previewing.fileUrl)} target="_blank" rel="noreferrer">Open in new tab</a>
-              <a className="btn action" href={fileUrl(previewing.fileId, true)} download={previewing.fileName}>Download</a>
+              <button type="button" className="btn action" disabled={downloadingId === previewing.id} onClick={() => downloadDoc(previewing)}>
+                {downloadingId === previewing.id ? 'Downloading…' : 'Download'}
+              </button>
             </div>
           </div>
         </Modal>

@@ -171,7 +171,7 @@ describe('Customer portal side navbar & pages', () => {
     expect(screen.queryByRole('button', { name: '+ Upload document' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Preview' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute('href', '/api/v1/files/f-doc-1');
+    expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     expect(screen.getByRole('dialog', { name: 'Main Quotation v1' })).toBeInTheDocument();
     unmount();

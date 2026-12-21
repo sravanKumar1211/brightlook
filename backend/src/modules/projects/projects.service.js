@@ -22,8 +22,11 @@ export async function listProjects(user, query) {
 export async function getProject(user, id) {
   const mgr = getManager();
   await requireProjectAccess(mgr, user, id);
-  const row = await repo.getById(mgr, id);
-  return { ...shape(row), progressHistory: toCamel(await repo.progressHistory(mgr, id)) };
+  const [row, history] = await Promise.all([
+    repo.getById(mgr, id),
+    repo.progressHistory(mgr, id),
+  ]);
+  return { ...shape(row), progressHistory: toCamel(history) };
 }
 
 async function applyCover(tx, ctx, projectId, coverFile) {

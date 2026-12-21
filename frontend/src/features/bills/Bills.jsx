@@ -824,6 +824,10 @@ export function BillsTable({ role, params = {}, refreshKey = 0, projects = [], d
       setTimeout(() => editItemRef.current?.focus(), 0);
       return;
     }
+    if (type === 'approve') {
+      run(`/bills/${bill.id}/approve`, {}, 'Bill approved');
+      return;
+    }
     setDialog({ type, bill });
   };
 
@@ -1080,10 +1084,6 @@ export function BillsTable({ role, params = {}, refreshKey = 0, projects = [], d
       )}
       {dialog?.type === 'history' && <HistoryModal bill={dialog.bill} onClose={() => setDialog(null)} />}
       {dialog?.type === 'resubmit' && <ResubmitModal bill={dialog.bill} onClose={() => setDialog(null)} onDone={() => { setDialog(null); reload(); }} />}
-      {dialog?.type === 'approve' && (
-        <ApproveBillDialog title={`Approve bill ${dialog.bill.invoiceNumber}`} subtitle={`${dialog.bill.vendorName} — ${inr(dialog.bill.amount)}`}
-          onCancel={() => setDialog(null)} onSubmit={(body) => run(`/bills/${dialog.bill.id}/approve`, body, 'Bill approved')} />
-      )}
       {['reject', 'clarify'].includes(dialog?.type) && (
         <ConfirmDialog title={`${label(dialog.type)} bill ${dialog.bill.invoiceNumber}`} message={`${dialog.bill.vendorName} — ${inr(dialog.bill.amount)}`} withComment commentRequired={dialog.type !== 'approve'}
           danger={dialog.type === 'reject'} confirmText={label(dialog.type)} onCancel={() => setDialog(null)}

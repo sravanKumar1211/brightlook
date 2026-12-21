@@ -7,7 +7,7 @@ import { fmtDate, fmtDateTime, inr, label } from '../../utils/format.js';
 import { ConfirmDialog } from '../../components/common/Modal.jsx';
 import { Async, Pagination, Stat, StatusBadge } from '../../components/common/ui.jsx';
 import { InvoiceLinks } from '../../features/payments/PaymentsPanel.jsx';
-import { BillsTable, ApproveBillDialog } from '../../features/bills/Bills.jsx';
+import { BillsTable } from '../../features/bills/Bills.jsx';
 import { ProjectCard } from '../../components/cards/Cards.jsx';
 
 export function AdminDashboard() {
@@ -57,7 +57,15 @@ export function AdminApprovals() {
               <div className="small muted">{a.projectName} · requested by {a.requesterName}</div>
               {a.summary && <p className="small">{a.summary}</p>}
               {a.status === 'PENDING' && <div className="row">
-                <button className="btn sm" onClick={() => setDlg({ a, type: 'approve' })}>Approve</button>
+                <button className="btn sm" onClick={async () => {
+                  try {
+                    await api.post(`/approvals/${a.id}/approve`, {});
+                    toast.success(a.entityType === 'vendor_bill' ? 'Bill approved' : 'Approved');
+                    reload();
+                  } catch (e) {
+                    toast.error(errorMessage(e));
+                  }
+                }}>Approve</button>
                 <button className="btn sm ghost" onClick={() => setDlg({ a, type: 'clarify' })}>Request clarification</button>
                 <button className="btn sm danger" onClick={() => setDlg({ a, type: 'reject' })}>Reject</button>
                 <Link className="btn sm ghost" to={a.entityType === 'vendor_bill' ? '/admin/bills' : `/admin/projects/${a.projectId}`}>Open</Link>
@@ -67,11 +75,7 @@ export function AdminApprovals() {
         </div>
         <Pagination meta={meta} onPage={setPage} />
       </Async>
-      {dlg?.type === 'approve' && dlg.a.entityType === 'vendor_bill' && (
-        <ApproveBillDialog title={`Approve — ${dlg.a.title}`} subtitle={dlg.a.summary} onCancel={() => setDlg(null)}
-          onSubmit={async (body) => { try { await api.post(`/approvals/${dlg.a.id}/approve`, body); toast.success('Bill approved'); setDlg(null); reload(); } catch (e) { toast.error(errorMessage(e)); } }} />
-      )}
-      {dlg && !(dlg.type === 'approve' && dlg.a.entityType === 'vendor_bill') && (
+      {dlg && (
         <ConfirmDialog title={`${label(dlg.type)} — ${dlg.a.title}`} message="Your action and comment are recorded in the approval history." withComment commentRequired={dlg.type !== 'approve'}
           danger={dlg.type === 'reject'} confirmText={label(dlg.type)} onCancel={() => setDlg(null)}
           onConfirm={async (comment) => { try { await api.post(`/approvals/${dlg.a.id}/${path[dlg.type]}`, { comment }); toast.success('Done'); setDlg(null); reload(); } catch (e) { toast.error(errorMessage(e)); } }} />

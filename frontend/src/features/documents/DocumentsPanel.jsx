@@ -122,13 +122,12 @@ function UploadDocumentModal({ projectId, onClose, onDone }) {
 /** Shared Documents panel: Admin uploads/deletes Quotations & Extra Work docs; Customers & PMs view/download. */
 export default function DocumentsPanel({ projectId, role }) {
   const toast = useToast();
-  const [filter, setFilter] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [previewing, setPreviewing] = useState(null);
   const [deleting, setDeleting] = useState(null);
-  const qs = filter ? `?docType=${encodeURIComponent(filter)}` : '';
   const { data, loading, error, reload } = useFetch(
-    () => unwrap(api.get(`/projects/${projectId}/documents${qs}`)),
-    [projectId, qs],
+    () => unwrap(api.get(`/projects/${projectId}/documents`)),
+    [projectId],
   );
   const docs = data ?? [];
   const canManage = role === 'ADMIN';
@@ -148,12 +147,7 @@ export default function DocumentsPanel({ projectId, role }) {
   return (
     <div className="stack">
       <div className="row between">
-        <div className="row">
-          <select aria-label="Filter by document type" value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: 'auto', minWidth: 185 }}>
-            <option value="">All documents</option>
-            {DOC_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-          </select>
-        </div>
+        <h2 style={{ margin: 0 }}>Documents</h2>
         {canManage && (
           <button type="button" className="btn action" onClick={() => setUploading(true)}>+ Upload document</button>
         )}
@@ -193,8 +187,8 @@ export default function DocumentsPanel({ projectId, role }) {
                     </td>
                     <td>
                       <div className="row" style={{ flexWrap: 'nowrap' }}>
-                        <a className="btn sm ghost" href={viewHref} target="_blank" rel="noreferrer">View</a>
-                        <a className="btn sm" href={downloadHref}>Download</a>
+                        <button type="button" className="btn sm ghost" onClick={() => setPreviewing(d)}>Preview</button>
+                        <a className="btn sm" href={downloadHref} download={d.fileName}>Download</a>
                         {canManage && (
                           <button type="button" className="btn sm danger" onClick={() => setDeleting(d)}>Delete</button>
                         )}
@@ -208,6 +202,31 @@ export default function DocumentsPanel({ projectId, role }) {
         </div>
       </Async>
 
+      {previewing && (
+        <Modal title={previewing.title} onClose={() => setPreviewing(null)} size="wide">
+          <div className="stack">
+            {previewing.mimeType?.startsWith('image/') ? (
+              <img
+                src={fileUrl(previewing.fileId, false, previewing.fileUrl)}
+                alt={previewing.title}
+                style={{ maxWidth: '100%', maxHeight: '70vh', objectFit: 'contain', borderRadius: 'var(--radius)' }}
+              />
+            ) : previewing.mimeType === 'application/pdf' ? (
+              <iframe
+                src={fileUrl(previewing.fileId, false, previewing.fileUrl)}
+                title={previewing.title}
+                style={{ width: '100%', height: '70vh', border: '1px solid var(--border)', borderRadius: 'var(--radius)' }}
+              />
+            ) : (
+              <p className="muted">Inline preview is not available for {previewing.fileName}. Use Download below to open it.</p>
+            )}
+            <div className="row" style={{ justifyContent: 'flex-end' }}>
+              <a className="btn ghost" href={fileUrl(previewing.fileId, false, previewing.fileUrl)} target="_blank" rel="noreferrer">Open in new tab</a>
+              <a className="btn action" href={fileUrl(previewing.fileId, true)} download={previewing.fileName}>Download</a>
+            </div>
+          </div>
+        </Modal>
+      )}
       {uploading && (
         <UploadDocumentModal
           projectId={projectId}

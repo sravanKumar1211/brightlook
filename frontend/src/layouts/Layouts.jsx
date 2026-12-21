@@ -1,36 +1,6 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
-import { useFetch } from '../hooks/useFetch.js';
-import api, { unwrap } from '../services/api.js';
-import { fmtDateTime } from '../utils/format.js';
-
-function NotificationBell({ shared }) {
-  const [open, setOpen] = useState(false);
-  const local = useFetch(() => unwrap(api.get('/notifications?limit=10')), [], { enabled: !shared });
-  const { data, meta, reload } = shared ?? local;
-  const markAll = async () => { await api.patch('/notifications/read-all'); reload(); };
-  return (
-    <div style={{ position: 'relative' }}>
-      <button className="bell" aria-label={`Notifications (${meta?.unreadCount ?? 0} unread)`} onClick={() => { setOpen((o) => !o); reload(); }}>
-        🔔{meta?.unreadCount > 0 && <span className="dot">{meta.unreadCount}</span>}
-      </button>
-      {open && (
-        <div className="card dropdown">
-          <div className="row between"><strong>Notifications</strong><button className="btn sm ghost" onClick={markAll}>Mark all read</button></div>
-          {!data?.length && <div className="empty small">No notifications</div>}
-          {data?.map((n) => (
-            <div key={n.id} style={{ padding: '.5rem 0', borderTop: '1px solid var(--border)', opacity: n.isRead ? 0.6 : 1 }}>
-              <div><strong className="small">{n.title}</strong></div>
-              {n.message && <div className="small">{n.message}</div>}
-              <div className="small muted">{fmtDateTime(n.createdAt)}</div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
 
 function Shell({ links }) {
   const { user, logout } = useAuth();
@@ -42,7 +12,6 @@ function Shell({ links }) {
           <nav className="nav" aria-label="Main">
             {links.map(([to, text]) => <NavLink key={to} to={to}>{text}</NavLink>)}
           </nav>
-          <NotificationBell />
           <span className="small muted user-name">{user.fullName}</span>
           <button className="btn ghost sm" onClick={logout}>Logout</button>
         </div>
@@ -87,7 +56,6 @@ export function CustomerLayout() {
   const { user, logout } = useAuth();
   const { pathname } = useLocation();
   const onSiteUpdates = pathname.startsWith('/customer/site-updates');
-  const notifications = useFetch(() => unwrap(api.get('/notifications?limit=10')), []);
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -132,7 +100,6 @@ export function CustomerLayout() {
         <div className="sidebar-foot">
           <div className="sidebar-user">
             <span className="sidebar-user-name" title={user.fullName}>{user.fullName}</span>
-            <NotificationBell shared={notifications} />
           </div>
           <button className="btn ghost sm" style={{ width: '100%' }} onClick={logout}>Logout</button>
         </div>
@@ -141,7 +108,6 @@ export function CustomerLayout() {
         <header className="side-mobile-bar">
           <button type="button" className="side-menu-btn" aria-label="Open navigation menu" aria-expanded={open} onClick={() => setOpen(true)}>☰</button>
           <div className="brand" style={{ flex: 1 }}>Bright<span>look</span> Homes</div>
-          <NotificationBell shared={notifications} />
         </header>
         <main className="container"><Outlet /></main>
       </div>

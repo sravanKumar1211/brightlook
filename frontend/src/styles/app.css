@@ -385,3 +385,11 @@ pre.diff { background: #faf8f4; border: 1px solid var(--border); border-radius: 
   h1 { font-size: 1.35rem; }
   .tabs { scrollbar-width: none; } .tabs::-webkit-scrollbar { display: none; }
 }
+
+/* Mobile-first project timeline stack */
+.timeline-stack { display: flex; flex-direction: column; gap: .75rem; }
+.timeline-item { display: flex; flex-direction: column; gap: .15rem; padding: .6rem .8rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
+@media (min-width: 641px) {
+  .timeline-stack { flex-direction: row; }
+  .timeline-item { flex: 1; }
+}

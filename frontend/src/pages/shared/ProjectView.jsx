@@ -10,7 +10,6 @@ import StagesProgress from '../../features/stages/StagesProgress.jsx';
 const DecisionsPanel = lazy(() => import('../../features/decisions/DecisionsPanel.jsx'));
 const UpdatesFeed = lazy(() => import('../../features/projects/UpdatesFeed.jsx'));
 const PostUpdateModal = lazy(() => import('../../features/projects/PostUpdateModal.jsx'));
-const CalendarPanel = lazy(() => import('../../features/stages/CalendarPanel.jsx'));
 const LedgerPanel = lazy(() => import('../../features/ledger/LedgerPanel.jsx'));
 const PaymentsPanel = lazy(() => import('../../features/payments/PaymentsPanel.jsx'));
 const DocumentsPanel = lazy(() => import('../../features/documents/DocumentsPanel.jsx'));
@@ -19,9 +18,10 @@ const BillsTable = lazy(() => import('../../features/bills/Bills.jsx').then((m) 
 /** One project page for all roles: same structure, role decides which management controls appear and which requests run. */
 export default function ProjectView({ projectId, role }) {
   const canManage = role === 'ADMIN' || role === 'PROJECT_MANAGER';
+  const isAdmin = role === 'ADMIN';
   const showPayments = role !== 'PROJECT_MANAGER';
   const project = useFetch(() => unwrap(api.get(`/projects/${projectId}`)), [projectId]);
-  const decisions = useFetch(() => unwrap(api.get(`/projects/${projectId}/decisions?limit=50`)), [projectId], { enabled: canManage });
+  const decisions = useFetch(() => unwrap(api.get(`/projects/${projectId}/decisions?limit=50`)), [projectId], { enabled: isAdmin });
   const [page, setPage] = useState(1);
   const updates = useFetch(() => unwrap(api.get(`/projects/${projectId}/updates?page=${page}&limit=10`)), [projectId, page], { enabled: canManage });
   const [tab, setTab] = useState('overview');
@@ -35,14 +35,12 @@ export default function ProjectView({ projectId, role }) {
     { key: 'overview', label: 'Overview' },
     ...(showPayments ? [{ key: 'payments', label: 'Payments' }] : []),
     ...(canManage ? [{ key: 'bills', label: 'Bills' }] : []),
-    ...(role === 'ADMIN' ? [{ key: 'documents', label: 'Documents' }, { key: 'ledger', label: 'Ledger' }, { key: 'calendar', label: 'Calendar' }] : []),
+    ...(role === 'ADMIN' ? [{ key: 'documents', label: 'Documents' }, { key: 'ledger', label: 'Ledger' }] : []),
   ];
   const refreshAll = () => {
     project.reload();
-    if (canManage) {
-      decisions.reload();
-      updates.reload();
-    }
+    if (isAdmin) decisions.reload();
+    if (canManage) updates.reload();
   };
 
   return (
@@ -77,14 +75,16 @@ export default function ProjectView({ projectId, role }) {
           </div>
           {showPayments && <div className="stack"><h2>Payment progress</h2><PaymentSummary payment={p.payment} /></div>}
         </div>
-        <StagesProgress projectId={p.id} refreshKey={p.overallProgress} />
+        <StagesProgress projectId={p.id} refreshKey={p.overallProgress} role={role} onChanged={project.reload} />
         {p.description && <div className="card"><h3>About this project</h3><p className="muted" style={{ margin: 0 }}>{p.description}</p></div>}
 
         {canManage && (
           <Suspense fallback={<Spinner />}>
-            <Async loading={decisions.loading} error={decisions.error} onRetry={decisions.reload}>
-              <DecisionsPanel decisions={decisions.data ?? []} role={role} reload={refreshAll} />
-            </Async>
+            {isAdmin && (
+              <Async loading={decisions.loading} error={decisions.error} onRetry={decisions.reload}>
+                <DecisionsPanel decisions={decisions.data ?? []} role={role} reload={refreshAll} />
+              </Async>
+            )}
 
             <section className="stack">
               <h2>Site updates</h2>
@@ -107,7 +107,6 @@ export default function ProjectView({ projectId, role }) {
         )}
         {tab === 'documents' && role === 'ADMIN' && <DocumentsPanel projectId={p.id} role="ADMIN" />}
         {tab === 'ledger' && role === 'ADMIN' && <LedgerPanel projectId={p.id} />}
-        {tab === 'calendar' && role === 'ADMIN' && <CalendarPanel projectId={p.id} onChanged={project.reload} />}
         {posting && <PostUpdateModal project={p} initialType={posting} onClose={() => setPosting(null)} onDone={() => { setPosting(null); refreshAll(); }} />}
       </Suspense>
     </div>

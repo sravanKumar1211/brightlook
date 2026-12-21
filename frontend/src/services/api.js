@@ -9,6 +9,38 @@ const api = axios.create({
   headers: { 'X-Requested-With': 'brightlook' }, // CSRF guard header required by the API
 });
 
+const GET_CACHE_TTL_MS = 20_000;
+const getCache = new Map();
+const inflightGets = new Map();
+export const clearApiCache = () => { getCache.clear(); inflightGets.clear(); };
+
+const rawGet = api.get.bind(api);
+api.get = (url, config) => {
+  if (config?.skipCache || config?.responseType) return rawGet(url, config);
+  const key = config?.params ? `${url}?${JSON.stringify(config.params)}` : url;
+  const cached = getCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) {
+    return Promise.resolve(cached.response);
+  }
+  if (inflightGets.has(key)) return inflightGets.get(key);
+  const req = rawGet(url, config)
+    .then((res) => {
+      getCache.set(key, { response: res, expiresAt: Date.now() + GET_CACHE_TTL_MS });
+      return res;
+    })
+    .finally(() => inflightGets.delete(key));
+  inflightGets.set(key, req);
+  return req;
+};
+
+for (const method of ['post', 'put', 'patch', 'delete']) {
+  const orig = api[method].bind(api);
+  api[method] = (...args) => {
+    clearApiCache();
+    return orig(...args);
+  };
+}
+
 let refreshing = null;
 api.interceptors.response.use(
   (res) => res,

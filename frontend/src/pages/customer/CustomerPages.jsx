@@ -4,7 +4,8 @@ import api, { unwrap } from '../../services/api.js';
 import { useFetch } from '../../hooks/useFetch.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { fmtDate, label } from '../../utils/format.js';
-import { Async, StatusBadge, Pagination } from '../../components/common/ui.jsx';
+import { Async, ProgressLabel, StatusBadge, Pagination, Spinner, ErrorState } from '../../components/common/ui.jsx';
+import { ProjectBanner } from '../../components/cards/Cards.jsx';
 import { AttachmentGallery } from '../../components/common/Files.jsx';
 import PaymentsPanel from '../../features/payments/PaymentsPanel.jsx';
 import StagesProgress from '../../features/stages/StagesProgress.jsx';
@@ -42,15 +43,102 @@ function SiteUpdateSubTabs() {
   );
 }
 
+function CustomerSinglePageDashboard({ projectId }) {
+  const project = useFetch(() => unwrap(api.get(`/projects/${projectId}`)), [projectId]);
+  const stages = useFetch(() => unwrap(api.get(`/projects/${projectId}/stages`)), [projectId]);
+  const updates = useFetch(() => unwrap(api.get(`/projects/${projectId}/updates?limit=10`)), [projectId]);
+
+  if (project.loading) return <Spinner />;
+  if (project.error) return <ErrorState message={project.error} onRetry={project.reload} />;
+  const p = project.data;
+  const stageList = stages.data?.stages ?? [];
+  const completedCount = stageList.filter((s) => s.status === 'COMPLETED').length;
+  const pendingCount = stageList.length - completedCount;
+  const currentStage = stageList.find((s) => s.status !== 'COMPLETED');
+  const updateList = updates.data ?? [];
+
+  return (
+    <div className="stack">
+      <ProjectBanner project={p} />
+
+      <section className="card stack" aria-label="Project timeline">
+        <h2 style={{ margin: 0 }}>Project Timeline</h2>
+        <div className="timeline-stack">
+          <div className="timeline-item">
+            <span className="small muted">Start Date</span>
+            <strong>{p.startDate ? fmtDate(p.startDate) : '—'}</strong>
+          </div>
+          <div className="timeline-item">
+            <span className="small muted">Expected Completion Date</span>
+            <strong>{p.expectedCompletionDate ? fmtDate(p.expectedCompletionDate) : '—'}</strong>
+          </div>
+        </div>
+      </section>
+
+      <section className="card stack" aria-label="Project progress">
+        <h2 style={{ margin: 0 }}>Project Progress</h2>
+        <ProgressLabel name="Overall completion" value={p.overallProgress} />
+        <div className="grid cols-3 small">
+          <div>
+            <div className="muted">Current stage</div>
+            <strong>{currentStage ? currentStage.name : (stageList.length ? 'All stages completed' : '—')}</strong>
+          </div>
+          <div>
+            <div className="muted">Completed stages</div>
+            <strong>{completedCount}</strong>
+          </div>
+          <div>
+            <div className="muted">Pending stages</div>
+            <strong>{pendingCount}</strong>
+          </div>
+        </div>
+      </section>
+
+      <StagesProgress projectId={p.id} refreshKey={p.overallProgress} role="CUSTOMER" />
+
+      <section className="stack" aria-label="Payments">
+        <h2 style={{ margin: 0 }}>Payments</h2>
+        <PaymentsPanel project={p} role="CUSTOMER" showInvoice={false} onChanged={project.reload} />
+      </section>
+
+      <section className="card stack" aria-label="Site updates">
+        <h2 style={{ margin: 0 }}>Site Updates</h2>
+        <Async loading={updates.loading} error={updates.error} onRetry={updates.reload} empty={updateList.length === 0} emptyText="No site updates posted yet">
+          <div className="stack">
+            {updateList.map((u) => (
+              <article key={u.id} className="card flat" style={{ padding: '.85rem' }}>
+                <div className="row between" style={{ gap: '.5rem', flexWrap: 'wrap' }}>
+                  <strong>{updateRemarkLabel(u)}</strong>
+                  {updateStatusCell(u)}
+                </div>
+                <div className="small muted" style={{ marginTop: '.2rem' }}>{fmtDate(u.updateDate)}</div>
+                {u.files?.length > 0 && (
+                  <div style={{ marginTop: '.6rem' }}>
+                    <AttachmentGallery files={u.files} />
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+        </Async>
+      </section>
+
+      <section className="stack" aria-label="Documents">
+        <DocumentsPanel projectId={p.id} role="CUSTOMER" />
+      </section>
+    </div>
+  );
+}
+
 export function CustomerDashboard() {
   const { user } = useAuth();
   const { projects, currentId, setSelected, loading, error, reload } = useCustomerProjects();
   return (
     <div className="stack">
-      <div><h1>Welcome, {user.fullName}</h1><p className="muted">Follow your home’s progress, payments and decisions in one place.</p></div>
+      <div><h1>Welcome, {user.fullName}</h1><p className="muted">Follow your home’s progress, updates, payments and documents in one place.</p></div>
       <Async loading={loading} error={error} onRetry={reload} empty={projects.length === 0} emptyText="No projects are assigned to you yet">
         <ProjectPicker projects={projects} currentId={currentId} onSelect={setSelected} />
-        {currentId && <ProjectView key={currentId} projectId={currentId} role="CUSTOMER" />}
+        {currentId && <CustomerSinglePageDashboard key={currentId} projectId={currentId} />}
       </Async>
     </div>
   );

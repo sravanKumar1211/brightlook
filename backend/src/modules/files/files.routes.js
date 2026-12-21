@@ -40,10 +40,13 @@ export async function serveFile(req, res) {
     });
     let upstream;
     try {
-      upstream = await fetch(file.externalUrl, {
-        headers: req.headers.range ? { Range: req.headers.range } : undefined,
-        signal: controller.signal,
-      });
+      const headers = req.headers.range ? { Range: req.headers.range } : undefined;
+      upstream = await fetch(file.externalUrl, { headers, signal: controller.signal });
+      if ((upstream.status === 401 || upstream.status === 403) && file.storedName && storage.cloudinary?.signedUrl) {
+        const resourceType = file.relativePath?.split('/')[1] || (file.mimeType?.startsWith('video/') ? 'video' : file.mimeType?.startsWith('image/') ? 'image' : 'raw');
+        const signed = storage.cloudinary.signedUrl(file.storedName, resourceType);
+        upstream = await fetch(signed, { headers, signal: controller.signal });
+      }
     } catch (err) {
       if (err?.name === 'AbortError') return;
       throw new AppError(502, 'Unable to reach media storage provider');

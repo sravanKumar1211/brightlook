@@ -92,6 +92,15 @@ export class CloudinaryStorageAdapter {
     this.syncConfig();
     await this.client.uploader.destroy(publicId, { resource_type: resourceType, invalidate: true });
   }
+
+  signedUrl(publicId, resourceType = 'raw') {
+    this.syncConfig();
+    return this.client.utils.private_download_url(publicId, '', {
+      resource_type: resourceType,
+      type: 'upload',
+      expires_at: Math.floor(Date.now() / 1000) + 300,
+    });
+  }
 }
 
 const localAdapter = new LocalStorageAdapter(config.uploadDir);

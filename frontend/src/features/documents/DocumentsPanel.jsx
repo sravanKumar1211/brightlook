@@ -149,10 +149,21 @@ export default function DocumentsPanel({ projectId, role }) {
     let objectUrl = '';
     setPreviewLoading(true);
     setPreviewError('');
-    api.get(`/files/${previewing.fileId}`, { responseType: 'blob' })
-      .then((res) => {
+    const fetchBlob = async () => {
+      if (previewing.fileUrl) {
+        try {
+          const direct = await fetch(previewing.fileUrl);
+          if (direct.ok) return await direct.blob();
+        } catch {
+          // fall back to API proxy
+        }
+      }
+      const res = await api.get(`/files/${previewing.fileId}`, { responseType: 'blob' });
+      return new Blob([res.data], { type: previewing.mimeType || res.data?.type || 'application/octet-stream' });
+    };
+    fetchBlob()
+      .then((blob) => {
         if (!active) return;
-        const blob = new Blob([res.data], { type: previewing.mimeType || res.data?.type || 'application/octet-stream' });
         objectUrl = URL.createObjectURL(blob);
         setPreviewUrl(objectUrl);
       })
@@ -171,8 +182,19 @@ export default function DocumentsPanel({ projectId, role }) {
   const downloadDoc = async (doc) => {
     setDownloadingId(doc.id);
     try {
-      const res = await api.get(`/files/${doc.fileId}?download=1`, { responseType: 'blob' });
-      const blob = new Blob([res.data], { type: doc.mimeType || res.data?.type || 'application/octet-stream' });
+      let blob = null;
+      if (doc.fileUrl) {
+        try {
+          const direct = await fetch(doc.fileUrl);
+          if (direct.ok) blob = await direct.blob();
+        } catch {
+          // fall back to API proxy
+        }
+      }
+      if (!blob) {
+        const res = await api.get(`/files/${doc.fileId}?download=1`, { responseType: 'blob' });
+        blob = new Blob([res.data], { type: doc.mimeType || res.data?.type || 'application/octet-stream' });
+      }
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;

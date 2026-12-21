@@ -31,6 +31,7 @@ const fileOpts = (ctx, projectId) => ({
   uploadedBy: ctx.user.id,
   projectId,
   visibility: 'INTERNAL',
+  storeRawInCloudinary: true,
   allowedPrefixes: ['image/', 'application/pdf'],
   invalidTypeMessage: 'Only PDF or image documents (JPEG, PNG, WebP) are allowed for vendor bills',
 });

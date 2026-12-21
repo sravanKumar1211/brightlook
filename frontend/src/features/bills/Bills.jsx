@@ -726,10 +726,21 @@ export function BillsTable({ role, params = {}, refreshKey = 0, projects = [], d
     let objectUrl = '';
     setPdfPreviewLoading(true);
     setPdfPreviewError('');
-    api.get(`/files/${zoom.fileId}`, { responseType: 'blob' })
-      .then((res) => {
+    const fetchBlob = async () => {
+      if (zoom.directUrl) {
+        try {
+          const direct = await fetch(zoom.directUrl);
+          if (direct.ok) return await direct.blob();
+        } catch {
+          // fall back to API proxy
+        }
+      }
+      const res = await api.get(`/files/${zoom.fileId}`, { responseType: 'blob' });
+      return new Blob([res.data], { type: zoom.mimeType || 'application/pdf' });
+    };
+    fetchBlob()
+      .then((blob) => {
         if (!active) return;
-        const blob = new Blob([res.data], { type: zoom.mimeType || 'application/pdf' });
         objectUrl = URL.createObjectURL(blob);
         setPdfPreviewUrl(objectUrl);
       })
@@ -752,8 +763,19 @@ export function BillsTable({ role, params = {}, refreshKey = 0, projects = [], d
     if (!item?.fileId) return;
     setPdfDownloading(true);
     try {
-      const res = await api.get(`/files/${item.fileId}?download=1`, { responseType: 'blob' });
-      const blob = new Blob([res.data], { type: item.mimeType || 'application/pdf' });
+      let blob = null;
+      if (item.directUrl) {
+        try {
+          const direct = await fetch(item.directUrl);
+          if (direct.ok) blob = await direct.blob();
+        } catch {
+          // fall back to API proxy
+        }
+      }
+      if (!blob) {
+        const res = await api.get(`/files/${item.fileId}?download=1`, { responseType: 'blob' });
+        blob = new Blob([res.data], { type: item.mimeType || 'application/pdf' });
+      }
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;

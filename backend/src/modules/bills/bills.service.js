@@ -325,10 +325,17 @@ export async function review(ctx, id, action, comment, { paymentMode, paymentRef
     let extra = {};
     let reviewComment = comment;
     if (action === 'APPROVE') {
-      if (!paymentMode) throw new AppError(400, 'Select a mode of payment');
-      if (paymentMode !== 'CASH' && !paymentReference) throw new AppError(400, 'Enter the reference (transaction ID / cheque number) for this payment mode');
-      extra = { approvedAt: new Date(), paymentMode, paymentReference: paymentReference ?? null };
-      reviewComment = [comment, `Payment via ${MODE_LABEL[paymentMode]}${paymentReference ? ` (${paymentReference})` : ''}`].filter(Boolean).join(' — ');
+      const resolvedMode = paymentMode || bill.paymentMode || null;
+      const resolvedRef = paymentReference ?? bill.paymentReference ?? null;
+      extra = {
+        approvedAt: new Date(),
+        ...(resolvedMode ? { paymentMode: resolvedMode } : {}),
+        ...(resolvedRef ? { paymentReference: resolvedRef } : {}),
+      };
+      reviewComment = [
+        comment,
+        resolvedMode ? `Payment via ${MODE_LABEL[resolvedMode] ?? resolvedMode}${resolvedRef ? ` (${resolvedRef})` : ''}` : null,
+      ].filter(Boolean).join(' — ') || 'Approved';
     }
     await repo.setStatus(tx, id, rule.status, extra);
     await repo.insertReview(tx, id, bill.currentVersion, ctx.user.id, action, reviewComment, bill.status, rule.status);
